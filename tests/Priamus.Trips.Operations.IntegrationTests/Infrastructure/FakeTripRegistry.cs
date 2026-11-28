@@ -28,6 +28,9 @@ public sealed class FakeTripRegistry : ITripRegistry
     /// <summary>What <see cref="FindMeasureAsync"/> answers, by customer and day; no entry means <c>null</c>.</summary>
     public Dictionary<(Guid CustomerId, DateOnly Day), TripMeasureKind> Measures { get; } = [];
 
+    /// <summary>What <see cref="FindRequiredDocumentsAsync"/> answers, by customer and day; no entry means none.</summary>
+    public Dictionary<(Guid CustomerId, DateOnly Day), IReadOnlyList<string>> RequiredDocuments { get; } = [];
+
     /// <summary>What <see cref="CheckAnswersAsync"/> answers.</summary>
     public TripAnswersCheck AnswersCheck { get; set; } = new(true, true, true, true, true);
 
@@ -99,6 +102,11 @@ public sealed class FakeTripRegistry : ITripRegistry
     /// <inheritdoc />
     public Task<TripMeasureKind?> FindMeasureAsync(Guid customerId, DateOnly day, CancellationToken cancellationToken) =>
         Task.FromResult(Measures.TryGetValue((customerId, day), out var measure) ? measure : (TripMeasureKind?)null);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<string>> FindRequiredDocumentsAsync(
+        Guid customerId, DateOnly day, CancellationToken cancellationToken) =>
+        Task.FromResult(RequiredDocuments.TryGetValue((customerId, day), out var documents) ? documents : []);
 
     /// <inheritdoc />
     public Task<TripNames> DescribeAsync(

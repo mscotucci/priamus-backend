@@ -155,6 +155,14 @@ internal sealed class TripRegistry : ITripRegistry
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> FindRequiredDocumentsAsync(
+        Guid customerId, DateOnly day, CancellationToken cancellationToken)
+    {
+        var contract = await FindContractInForceAsync(new CustomerId(customerId), day, cancellationToken);
+        return contract is null ? [] : [.. contract.RequiredDocuments.Select(d => d.ToString())];
+    }
+
+    /// <inheritdoc />
     public async Task<TripNames> DescribeAsync(
         IReadOnlyCollection<Guid> vehicleIds,
         IReadOnlyCollection<Guid> customerIds,

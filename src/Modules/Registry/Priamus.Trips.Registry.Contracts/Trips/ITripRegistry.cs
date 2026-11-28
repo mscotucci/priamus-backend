@@ -52,6 +52,17 @@ public interface ITripRegistry
     /// <param name="cancellationToken">Cancellation token.</param>
     Task<TripMeasureKind?> FindMeasureAsync(Guid customerId, DateOnly day, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The names of the documents the contract in force for the customer on <paramref name="day"/> requires,
+    /// in the contract's order, whatever the status of the customer. Empty when no contract of the customer
+    /// covers the day.
+    /// </summary>
+    /// <param name="customerId">The identifier of the customer.</param>
+    /// <param name="day">The day of the trip.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    Task<IReadOnlyList<string>> FindRequiredDocumentsAsync(
+        Guid customerId, DateOnly day, CancellationToken cancellationToken);
+
     /// <summary>The vehicles, customers and locations with these identifiers, whatever their status.</summary>
     /// <param name="vehicleIds">Identifiers of vehicles.</param>
     /// <param name="customerIds">Identifiers of customers.</param>

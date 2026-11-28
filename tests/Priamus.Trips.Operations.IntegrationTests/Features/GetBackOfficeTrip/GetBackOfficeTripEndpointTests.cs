@@ -2,12 +2,15 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Priamus.Trips.IntegrationTesting;
+using Priamus.Trips.Operations.Domain.Attachments;
 using Priamus.Trips.Operations.Domain.Trips;
 using Priamus.Trips.Operations.IntegrationTests.Infrastructure;
 using Priamus.Trips.Operations.IntegrationTests.TestData;
+using Priamus.Trips.Operations.Persistence;
 using Priamus.Trips.Registry.Contracts;
 using Priamus.Trips.SharedKernel.Time;
 using Shouldly;
@@ -281,25 +284,89 @@ public sealed class GetBackOfficeTripEndpointTests : OperationsIntegrationTestBa
         body.GetProperty("calculation").ValueKind.ShouldBe(JsonValueKind.Null);
     }
 
+    private static List<(string? Document, bool Required, List<(string? FileKind, string? AddedAt)> Attachments)>
+        DocumentsOf(JsonElement body) =>
+        [.. body.GetProperty("documents").EnumerateArray().Select(d => (
+            d.GetProperty("document").GetString(),
+            d.GetProperty("required").GetBoolean(),
+            d.GetProperty("attachments").EnumerateArray()
+                .Select(a => (a.GetProperty("fileKind").GetString(), a.GetProperty("addedAt").GetString()))
+                .ToList()))];
+
+    private async Task AttachAsync(
+        Guid tripId, TripDocument document, AttachmentFileKind kind, DateTime addedAt, bool removed = false)
+    {
+        await using var db = new OperationsDbContext(
+            new DbContextOptionsBuilder<OperationsDbContext>().UseNpgsql(ConnectionString).Options);
+        var attachment = TripAttachment.Add(
+            new TripAttachmentId(Guid.NewGuid()), new TripId(tripId), document, kind, 64, addedAt, FakeCurrentUser.ActorId);
+        if (removed)
+        {
+            attachment.Remove(addedAt, FakeCurrentUser.ActorId);
+        }
+
+        db.TripAttachments.Add(attachment);
+        await db.SaveChangesAsync(Ct);
+    }
+
     [Fact]
-    public async Task Get_RequiredDocuments_AreTheOnesSavedAndEmptyWhenNone()
+    public async Task Get_AnEndedTrip_ListsTheSavedRequiredDocumentsFirstWithTheirFilesAndNoneRemoved()
     {
         // Arrange
-        var withDocuments = await SeedEndedAsync(
+        var id = await SeedEndedAsync(
             new TimeOnly(8, 0), new TimeOnly(10, 0),
             TripSeeder.Priced(RegistryContracts.TripMeasureKind.StartAndEnd, total: 60m) with
             {
-                RequiredDocuments = ["DDT", "CMR"],
+                RequiredDocuments = ["WasteForm", "DailySummary", "DeliveryNote"],
             });
-        var withNone = await SeedPlannedAsync(NowUtc);
+        await AttachAsync(id, TripDocument.WasteForm, AttachmentFileKind.Pdf, NowUtc.AddHours(-2));
+        await AttachAsync(id, TripDocument.WasteForm, AttachmentFileKind.Jpeg, NowUtc.AddHours(-1));
+        await AttachAsync(id, TripDocument.WasteForm, AttachmentFileKind.Jpeg, NowUtc, removed: true);
+        await AttachAsync(id, TripDocument.DeliverySlip, AttachmentFileKind.Jpeg, NowUtc.AddHours(-3));
 
         // Act
-        var documents = await GetAsync(withDocuments);
-        var none = await GetAsync(withNone);
+        var documents = DocumentsOf(await GetAsync(id));
 
         // Assert
-        documents.GetProperty("requiredDocuments").EnumerateArray().Select(d => d.GetString()).ShouldBe(["DDT", "CMR"]);
-        none.GetProperty("requiredDocuments").GetArrayLength().ShouldBe(0);
+        documents.Select(d => (d.Document, d.Required)).ShouldBe(
+            [("DeliveryNote", true), ("WasteForm", true), ("DeliverySlip", false)]);
+        documents[0].Attachments.ShouldBeEmpty();
+        documents[1].Attachments.Select(a => a.FileKind).ShouldBe(["Pdf", "Jpeg"]);
+        documents[1].Attachments.Select(a => DateTime.Parse(a.AddedAt!, null, System.Globalization.DateTimeStyles.AdjustToUniversal))
+            .ShouldBe([NowUtc.AddHours(-2), NowUtc.AddHours(-1)]);
+        documents[2].Attachments.Select(a => a.FileKind).ShouldBe(["Jpeg"]);
+    }
+
+    [Fact]
+    public async Task Get_ATripInProgress_TakesTheRequiredDocumentsFromTheContractOfItsDay()
+    {
+        // Arrange
+        _registry.RequiredDocuments[(_alfa.Id, Today)] = ["DeliverySlip", "DailySummary"];
+        var id = TripId.New();
+        await new TripSeeder(ConnectionString).SaveAsync(TripSeeder.BuildInProgress(
+            id, _mario, _alfa.Id, _tractor.Id, null, null, null, Today, new TimeOnly(9, 0), NowUtc, FakeCurrentUser.ActorId));
+        await AttachAsync(id.Value, TripDocument.DeliverySlip, AttachmentFileKind.Jpeg, NowUtc);
+
+        // Act
+        var documents = DocumentsOf(await GetAsync(id.Value));
+
+        // Assert
+        documents.Select(d => (d.Document, d.Required, d.Attachments.Count)).ShouldBe(
+            [("DeliverySlip", true, 1), ("DeliveryNote", false, 0), ("WasteForm", false, 0)]);
+    }
+
+    [Fact]
+    public async Task Get_APlannedTrip_HasNoDocuments()
+    {
+        // Arrange
+        var id = await SeedPlannedAsync(NowUtc);
+
+        // Act
+        var body = await GetAsync(id);
+
+        // Assert
+        body.GetProperty("documents").GetArrayLength().ShouldBe(0);
+        body.TryGetProperty("requiredDocuments", out _).ShouldBeFalse();
     }
 
     [Fact]

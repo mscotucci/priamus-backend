@@ -2,10 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Priamus.Trips.IntegrationTesting;
+using Priamus.Trips.Operations.Domain.Attachments;
+using Priamus.Trips.Operations.Domain.Trips;
 using Priamus.Trips.Operations.IntegrationTests.Infrastructure;
+using Priamus.Trips.Operations.Persistence;
 using Priamus.Trips.Operations.IntegrationTests.TestData;
 using Priamus.Trips.Registry.Contracts;
 using Priamus.Trips.SharedKernel.Time;
@@ -77,7 +81,7 @@ public sealed class ListMyTripsEndpointTests : OperationsIntegrationTestBase
 
     private static List<string?> Customers(JsonElement body) =>
         [.. body.GetProperty("trips").EnumerateArray()
-            .Select(t => t.GetProperty("customer").GetProperty("companyName").GetString())];
+            .Select(t => t.GetProperty("trip").GetProperty("customer").GetProperty("companyName").GetString())];
 
     [Fact]
     public async Task Get_ReturnsOwnEndedTripsOfTodayAndTheSixDaysBeforeAndNoOthers()
@@ -128,7 +132,7 @@ public sealed class ListMyTripsEndpointTests : OperationsIntegrationTestBase
 
         // Assert
         Customers(body).ShouldBe(["Beta SPA", "Alfa SRL", "Beta SPA"]);
-        var first = body.GetProperty("trips")[0];
+        var first = body.GetProperty("trips")[0].GetProperty("trip");
         first.GetProperty("day").GetString().ShouldBe("2026-06-15");
         first.GetProperty("start").GetString().ShouldBe("12:00:00");
         first.GetProperty("end").GetString().ShouldBe("12:01:00");
@@ -137,7 +141,7 @@ public sealed class ListMyTripsEndpointTests : OperationsIntegrationTestBase
         first.GetProperty("delivery").GetProperty("name").GetString().ShouldBe("Piattaforma Sud");
         first.GetProperty("vehicle").GetProperty("licensePlate").GetString().ShouldBe("AA111AA");
         first.GetProperty("trailer").GetProperty("licensePlate").GetString().ShouldBe("RR333RR");
-        body.GetProperty("trips")[1].GetProperty("start").GetString().ShouldBe("10:00:00");
+        body.GetProperty("trips")[1].GetProperty("trip").GetProperty("start").GetString().ShouldBe("10:00:00");
     }
 
     [Fact]
@@ -155,7 +159,7 @@ public sealed class ListMyTripsEndpointTests : OperationsIntegrationTestBase
 
         // Assert
         Customers(body).ShouldBe(["Alfa SRL"]);
-        body.GetProperty("trips")[0].GetProperty("state").GetString().ShouldBe("Ended");
+        body.GetProperty("trips")[0].GetProperty("trip").GetProperty("state").GetString().ShouldBe("Ended");
     }
 
     [Fact]
@@ -173,6 +177,8 @@ public sealed class ListMyTripsEndpointTests : OperationsIntegrationTestBase
         Customers(body).ShouldBe(["Alfa SRL"]);
         body.EnumerateObject().Select(p => p.Name).ShouldBe(["today", "trips"], ignoreOrder: true);
         body.GetProperty("trips")[0].EnumerateObject().Select(p => p.Name).ShouldBe(
+            ["trip", "missingDocuments"], ignoreOrder: true);
+        body.GetProperty("trips")[0].GetProperty("trip").EnumerateObject().Select(p => p.Name).ShouldBe(
             [
                 "id", "state", "customer", "pickup", "delivery", "vehicle", "trailer", "day", "start", "end",
                 "kilograms", "kilometres", "number",
@@ -192,4 +198,71 @@ public sealed class ListMyTripsEndpointTests : OperationsIntegrationTestBase
         // Assert
         body.GetProperty("trips").GetArrayLength().ShouldBe(0);
     }
+
+    [Fact]
+    public async Task Get_ReportsHowManyRequiredDocumentsHaveNoAttachment_IgnoringTheDailySummaryAndOtherTrips()
+    {
+        // Arrange: the first trip requires all of DDT, bolla and daily summary and has the DDT attached; the second
+        // requires the bolla and has nothing; the third requires nothing.
+        var withDdt = await SaveEndedAsync(NowUtc.AddHours(-2), ["DeliveryNote", "DeliverySlip", "DailySummary"]);
+        await SaveEndedAsync(NowUtc.AddDays(-1), ["DeliverySlip"]);
+        await SaveEndedAsync(NowUtc.AddDays(-2), []);
+        await AttachAsync(withDdt, TripDocument.DeliveryNote);
+        await AttachAsync(withDdt, TripDocument.WasteForm);
+        await using var factory = CreateFactory();
+
+        // Act
+        var body = await ReadAsync(await DriverClient(factory).GetAsync(Url, Ct));
+
+        // Assert
+        body.GetProperty("trips").EnumerateArray().Select(t => t.GetProperty("missingDocuments").GetInt32())
+            .ShouldBe([1, 1, 0]);
+    }
+
+    [Fact]
+    public async Task Get_ARemovedAttachment_CountsAsMissingAgain()
+    {
+        // Arrange
+        var trip = await SaveEndedAsync(NowUtc, ["DeliveryNote"]);
+        await AttachAsync(trip, TripDocument.DeliveryNote, removed: true);
+        await using var factory = CreateFactory();
+
+        // Act
+        var body = await ReadAsync(await DriverClient(factory).GetAsync(Url, Ct));
+
+        // Assert
+        body.GetProperty("trips")[0].GetProperty("missingDocuments").GetInt32().ShouldBe(1);
+    }
+
+    private async Task<TripId> SaveEndedAsync(DateTime at, string[] requiredDocuments)
+    {
+        var inItaly = new FixedClockStub(at).NowInItaly();
+        var trip = TripSeeder.Build(
+            TripId.New(), _driverId, _alfa.Id, _tractor.Id, null, null, null,
+            DateOnly.FromDateTime(inItaly), TimeOnly.FromDateTime(inItaly), TimeOnly.FromDateTime(inItaly).AddMinutes(1),
+            null, null,
+            TripSeeder.Priced(Priamus.Trips.Registry.Contracts.TripMeasureKind.StartAndEnd, 100m) with { RequiredDocuments = requiredDocuments },
+            number: at.Ticks, NowUtc, FakeCurrentUser.ActorId);
+        await using var db = NewContext();
+        db.Trips.Add(trip);
+        await db.SaveChangesAsync(Ct);
+        return trip.Id;
+    }
+
+    private async Task AttachAsync(TripId tripId, TripDocument document, bool removed = false)
+    {
+        var attachment = TripAttachment.Add(
+            new TripAttachmentId(Guid.NewGuid()), tripId, document, AttachmentFileKind.Jpeg, 10, NowUtc, FakeCurrentUser.ActorId);
+        if (removed)
+        {
+            attachment.Remove(NowUtc, FakeCurrentUser.ActorId);
+        }
+
+        await using var db = NewContext();
+        db.TripAttachments.Add(attachment);
+        await db.SaveChangesAsync(Ct);
+    }
+
+    private OperationsDbContext NewContext() =>
+        new(new DbContextOptionsBuilder<OperationsDbContext>().UseNpgsql(ConnectionString).Options);
 }

@@ -11,7 +11,7 @@ namespace Priamus.Trips.Operations.Features.GetBackOfficeTrip;
 
 /// <summary>
 /// Handles <c>GET /api/operations/backoffice/trips/{tripId}</c>: one trip in any state with its names,
-/// timeline, required documents and, once ended, the calculation it was saved with.
+/// timeline, documents with their files and, once ended, the calculation it was saved with.
 /// </summary>
 internal sealed class GetBackOfficeTripHandler
 {
@@ -55,6 +55,8 @@ internal sealed class GetBackOfficeTripHandler
             ? DateOnly.FromDateTime(TripSchedule.Of(trip.Day!.Value, trip.Start!.Value, end).EndsAt!.Value)
             : null;
 
+        IReadOnlyList<BackOfficeTripDocumentDto> documents = isPlanned ? [] : await DocumentsOfAsync(trip, cancellationToken);
+
         return new GetBackOfficeTripResponse(
             trip.Id.Value,
             trip.State,
@@ -73,9 +75,14 @@ internal sealed class GetBackOfficeTripHandler
             parts.Vehicle,
             parts.Trailer,
             trip.MeasureKind,
-            trip.RequiredDocuments,
+            documents,
             pricing is null ? null : ToCalculation(pricing, names));
     }
+
+    private async Task<IReadOnlyList<BackOfficeTripDocumentDto>> DocumentsOfAsync(
+        Trip trip, CancellationToken cancellationToken) =>
+        [.. (await trip.DocumentsAsync(_db, _registry, cancellationToken))
+            .Select(d => new BackOfficeTripDocumentDto(d.Document, d.Required, d.Attachments))];
 
     private static BackOfficeTripCalculationDto ToCalculation(Domain.Trips.TripPricing p, TripNames names) => new(
         p.RateSource,

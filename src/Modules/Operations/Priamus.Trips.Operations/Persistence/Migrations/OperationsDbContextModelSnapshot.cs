@@ -26,6 +26,66 @@ partial class OperationsDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.HasSequence("trip_number", "operations");
 
+        modelBuilder.Entity("Priamus.Trips.Operations.Domain.Attachments.TripAttachment", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTime>("AddedAt")
+                    .HasColumnType("timestamptz")
+                    .HasColumnName("added_at");
+
+                b.Property<Guid>("AddedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("added_by");
+
+                b.Property<string>("Document")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("document");
+
+                b.Property<string>("FileKind")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("file_kind");
+
+                b.Property<DateTime?>("RemovedAt")
+                    .HasColumnType("timestamptz")
+                    .HasColumnName("removed_at");
+
+                b.Property<Guid?>("RemovedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("removed_by");
+
+                b.Property<long>("SizeBytes")
+                    .HasColumnType("bigint")
+                    .HasColumnName("size_bytes");
+
+                b.Property<Guid>("TripId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("trip_id");
+
+                b.Property<int>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0)
+                    .HasColumnName("version");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TripId")
+                    .HasDatabaseName("ix_trip_attachments_trip_id");
+
+                b.ToTable("trip_attachments", "operations", t =>
+                    {
+                        t.HasCheckConstraint("chk_trip_attachments_document", "document IN ('DeliveryNote', 'DeliverySlip', 'WasteForm')");
+
+                        t.HasCheckConstraint("chk_trip_attachments_file_kind", "file_kind IN ('Jpeg', 'Pdf')");
+                    });
+            });
+
         modelBuilder.Entity("Priamus.Trips.Operations.Domain.Trips.Trip", b =>
             {
                 b.Property<Guid>("Id")
@@ -242,6 +302,16 @@ partial class OperationsDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("chk_trips_started", "(day IS NULL) = (start_time IS NULL)");
                     });
+            });
+
+        modelBuilder.Entity("Priamus.Trips.Operations.Domain.Attachments.TripAttachment", b =>
+            {
+                b.HasOne("Priamus.Trips.Operations.Domain.Trips.Trip", null)
+                    .WithMany()
+                    .HasForeignKey("TripId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_trip_attachments_trips_trip_id");
             });
 #pragma warning restore 612, 618
     }

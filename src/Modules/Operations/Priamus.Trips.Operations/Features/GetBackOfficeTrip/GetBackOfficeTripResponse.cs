@@ -1,3 +1,4 @@
+using Priamus.Trips.Operations.Domain.Attachments;
 using Priamus.Trips.Operations.Domain.Trips;
 using Priamus.Trips.Operations.Features.ListBackOfficeTrips;
 using Priamus.Trips.Operations.Features.ListTripCustomers;
@@ -6,7 +7,7 @@ using Priamus.Trips.Operations.Features.ListTripVehicles;
 
 namespace Priamus.Trips.Operations.Features.GetBackOfficeTrip;
 
-/// <summary>One trip in any state, as the back office reads it: the list's fields, its timeline, what it requires and, once ended, the calculation it was saved with.</summary>
+/// <summary>One trip in any state, as the back office reads it: the list's fields, its timeline, its documents with their files and, once ended, the calculation it was saved with.</summary>
 /// <param name="Id">The trip's identifier.</param>
 /// <param name="State">Planned, in progress or ended.</param>
 /// <param name="Number">The trip number; <c>null</c> until it is ended.</param>
@@ -24,7 +25,7 @@ namespace Priamus.Trips.Operations.Features.GetBackOfficeTrip;
 /// <param name="Vehicle">The tractor or standalone vehicle.</param>
 /// <param name="Trailer">The trailer; <c>null</c> when none.</param>
 /// <param name="MeasureKind">How the trip was measured; <c>null</c> until it is ended.</param>
-/// <param name="RequiredDocuments">The documents the trip required, as saved; empty when none.</param>
+/// <param name="Documents">DDT, bolla and formulario rifiuti: the required ones first, then the others, each group in this order; empty while the trip is planned.</param>
 /// <param name="Calculation">The calculation the trip was saved with; <c>null</c> until it is ended.</param>
 public sealed record GetBackOfficeTripResponse(
     Guid Id,
@@ -44,8 +45,15 @@ public sealed record GetBackOfficeTripResponse(
     TripVehicleDto Vehicle,
     TripVehicleDto? Trailer,
     TripMeasureKind? MeasureKind,
-    IReadOnlyList<string> RequiredDocuments,
+    IReadOnlyList<BackOfficeTripDocumentDto> Documents,
     BackOfficeTripCalculationDto? Calculation);
+
+/// <summary>One document of a trip, as the back office reads it.</summary>
+/// <param name="Document">Which document.</param>
+/// <param name="Required">Whether the contract requires it.</param>
+/// <param name="Attachments">Its files in the order they were added.</param>
+public sealed record BackOfficeTripDocumentDto(
+    TripDocument Document, bool Required, IReadOnlyList<TripAttachmentDto> Attachments);
 
 /// <summary>Every step of the calculation an ended trip was saved with; later changes of the contract never reach it.</summary>
 /// <param name="RateSource">Where the rate came from.</param>

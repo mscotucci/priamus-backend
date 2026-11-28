@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Priamus.Trips.IntegrationTesting;
+using Priamus.Trips.Operations.Domain.Attachments;
 using Priamus.Trips.Operations.Domain.Trips;
 using Priamus.Trips.Operations.IntegrationTests.Infrastructure;
 using Priamus.Trips.Operations.IntegrationTests.TestData;
@@ -559,5 +560,50 @@ public sealed class GetDriverHomeEndpointTests : OperationsIntegrationTestBase
         body.GetProperty("repeatableTrips").EnumerateArray()
             .Select(t => t.GetProperty("customer").GetProperty("companyName").GetString())
             .ShouldBe(["Alfa SRL"]);
+    }
+
+    [Fact]
+    public async Task Get_TheTripInProgress_ListsTheThreeDocumentsRequiredFirstWithTheirFileCounts()
+    {
+        // Arrange: the contract of the trip's day requires the waste form and the daily summary; a DDT and two
+        // waste forms are attached, and one more waste form was removed.
+        _registry.RequiredDocuments[(_alfa.Id, Today)] = ["WasteForm", "DailySummary"];
+        var trip = TripSeeder.BuildInProgress(
+            TripId.New(), _driverId, _alfa.Id, _tractor.Id, null, null, null, Today, new TimeOnly(9, 0),
+            NowUtc, FakeCurrentUser.ActorId);
+        await SaveAsync(trip);
+        await AttachAsync(trip.Id, TripDocument.DeliveryNote);
+        await AttachAsync(trip.Id, TripDocument.WasteForm);
+        await AttachAsync(trip.Id, TripDocument.WasteForm);
+        await AttachAsync(trip.Id, TripDocument.WasteForm, removed: true);
+        await using var factory = CreateFactory();
+
+        // Act
+        var body = await ReadAsync(await DriverClient(factory).GetAsync(Url, Ct));
+
+        // Assert
+        var documents = body.GetProperty("inProgress").GetProperty("documents").EnumerateArray().ToList();
+        documents.Select(d => d.GetProperty("document").GetString())
+            .ShouldBe(["WasteForm", "DeliveryNote", "DeliverySlip"]);
+        documents.Select(d => d.GetProperty("required").GetBoolean()).ShouldBe([true, false, false]);
+        documents.Select(d => d.GetProperty("attachmentCount").GetInt32()).ShouldBe([2, 1, 0]);
+        documents[0].EnumerateObject().Select(p => p.Name).ShouldBe(
+            ["document", "required", "attachmentCount"], ignoreOrder: true);
+    }
+
+    private async Task AttachAsync(TripId tripId, TripDocument document, bool removed = false)
+    {
+        var attachment = TripAttachment.Add(
+            new TripAttachmentId(Guid.NewGuid()), tripId, document, AttachmentFileKind.Jpeg, 10, NowUtc,
+            FakeCurrentUser.ActorId);
+        if (removed)
+        {
+            attachment.Remove(NowUtc, FakeCurrentUser.ActorId);
+        }
+
+        await using var db = new OperationsDbContext(
+            new DbContextOptionsBuilder<OperationsDbContext>().UseNpgsql(ConnectionString).Options);
+        db.TripAttachments.Add(attachment);
+        await db.SaveChangesAsync(Ct);
     }
 }

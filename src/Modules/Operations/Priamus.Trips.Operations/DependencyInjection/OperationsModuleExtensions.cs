@@ -1,9 +1,17 @@
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Validation;
+using Priamus.Trips.Operations.Application.Abstractions;
 using Priamus.Trips.Operations.Application.Services;
+using Priamus.Trips.Operations.Features.AddAttachment;
+using Priamus.Trips.Operations.Infrastructure.Storage;
 using Priamus.Trips.Operations.Persistence.DependencyInjection;
 using Priamus.Trips.Operations.Resources;
 
@@ -15,9 +23,10 @@ namespace Priamus.Trips.Operations.DependencyInjection;
 public static class OperationsModuleExtensions
 {
     /// <summary>
-    /// Registers all Operations module services: DTO validation, Italian messages, persistence and
-    /// handlers (via Scrutor). Authentication, authorization policies, <c>IClock</c> and <c>ICurrentUser</c> are
-    /// registered by the Identity module, <c>ITripRegistry</c> by the Registry module.
+    /// Registers all Operations module services: DTO validation, Italian messages, persistence, the
+    /// attachment store with its options and the upload rate limit, and the handlers (via Scrutor).
+    /// Authentication, authorization policies, <c>IClock</c> and <c>ICurrentUser</c> are registered by the
+    /// Identity module, <c>ITripRegistry</c> by the Registry module.
     /// </summary>
     /// <param name="services">The service collection to configure.</param>
     /// <param name="configuration">Application configuration (provides the "Database" connection string).</param>
@@ -42,6 +51,38 @@ public static class OperationsModuleExtensions
         }
 
         services.AddOperationsPersistence(connectionString);
+
+        services
+            .AddOptions<AttachmentsOptions>()
+            .BindConfiguration("Operations:Attachments")
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+        services.AddSingleton<IAttachmentStore>(provider =>
+        {
+            var options = provider.GetRequiredService<IOptions<AttachmentsOptions>>().Value;
+            return options.Store switch
+            {
+                AttachmentStoreKind.Disk => new DiskAttachmentStore(
+                    Path.GetFullPath(options.DiskRoot, provider.GetRequiredService<IHostEnvironment>().ContentRootPath)),
+                _ => throw new InvalidOperationException($"Unknown attachment store '{options.Store}'."),
+            };
+        });
+
+        // Uploads are limited per signed-in user; the limit is read from the options when the limiter is built.
+        services.AddRateLimiter(options => options.RejectionStatusCode = StatusCodes.Status429TooManyRequests);
+        services
+            .AddOptions<RateLimiterOptions>()
+            .Configure<IOptions<AttachmentsOptions>>((limiter, attachments) =>
+                limiter.AddPolicy(
+                    AttachmentRateLimit.PolicyName,
+                    context => RateLimitPartition.GetFixedWindowLimiter(
+                        context.User.FindFirst("sub")?.Value ?? string.Empty,
+                        _ => new FixedWindowRateLimiterOptions
+                        {
+                            PermitLimit = attachments.Value.UploadsPerMinute,
+                            Window = TimeSpan.FromMinutes(1),
+                            QueueLimit = 0,
+                        })));
 
         services.Scan(scan => scan
             .FromAssemblyOf<OperationsModuleMarker>()

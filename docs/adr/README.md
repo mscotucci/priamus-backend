@@ -23,3 +23,4 @@ ADRs 0001–0011 predate the short format and keep their original long form (sta
 | [0015](0015-vehicle-rate-applies-on-chosen-locations.md) | A vehicle rate of a location contract applies on chosen locations | Accepted |
 | [0016](0016-trip-saved-without-required-documents.md) | A trip is saved without its required documents | Accepted |
 | [0017](0017-operations-reads-registry-through-contracts.md) | Operations reads the Registry through one interface in Registry.Contracts | Accepted |
+| [0018](0018-attachment-files-behind-a-store-interface.md) | Attachment files live behind a store interface, found by our own keys | Accepted |

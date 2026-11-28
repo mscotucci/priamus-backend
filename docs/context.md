@@ -26,7 +26,7 @@ Two user-facing surfaces consume this backend:
 |---|---|---|
 | Identity | `Priamus.Trips.Identity` | Authentication, sessions (refresh tokens), users and roles, password hashing, identity audit log |
 | Registry | `Priamus.Trips.Registry` | Customers, contracts, rates (incl. overrides), vehicles, drivers, locations, pricing engine (not yet built) |
-| Operations | `Priamus.Trips.Operations` | Trips (+ attachments and issues as child entities), daily summaries (not yet built) |
+| Operations | `Priamus.Trips.Operations` | Trips and their attachments (`TripAttachment`, its own aggregate: ADR 0016, 0018), issues and daily summaries (not yet built) |
 | BackOffice | `Priamus.Trips.BackOffice` | Reporting, filterable trip list, Excel/PDF export (not yet built) |
 
 ### Out of scope (MVP)

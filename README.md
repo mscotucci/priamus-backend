@@ -40,6 +40,18 @@ dotnet run --project src/Priamus.Trips.Host   # http://localhost:5210, OpenAPI a
 
 The whole application uses one database (`priamus_trips`) behind one connection string, `ConnectionStrings:Database`; the local value lives in `src/Priamus.Trips.Host/appsettings.Development.json` (localhost credentials only). In Development the host applies pending migrations at startup. On a database that has never been migrated the first start logs one `ERR` line, `Failed executing DbCommand … FROM identity.__ef_migrations_history`: EF Core reads the migrations history before creating it, and the migration then runs normally. It is harmless and does not appear again.
 
+### Trip attachments
+
+Photos and PDFs attached to a trip are kept by a file store chosen by configuration (ADR 0018), section `Operations:Attachments`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Store` | `Disk` | The store that keeps the files; `Disk` is the only one for now. |
+| `DiskRoot` | none | Folder of the `Disk` store. Required: outside Development the host does not start without it. A relative path is resolved against the host's content root, not the working directory. Development uses `.local/attachments` (`src/Priamus.Trips.Host/.local/attachments`, git-ignored). |
+| `MaxFileBytes` | `10485760` (10 MB) | Largest file accepted. |
+| `MaxPerTrip` | `20` | Most attachments a trip can hold. |
+| `UploadsPerMinute` | `30` | Most uploads one user can send in a minute; more are answered 429. |
+
 ### First administrator
 
 At startup, in every environment, the host creates the first `Admin` from the configuration section `Identity:BootstrapAdmin` (`Username`, `Password`), but only when the users table is empty. Once any user exists the section is ignored (logged) and nothing is created or changed.

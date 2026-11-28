@@ -76,6 +76,7 @@ await app.Services.BootstrapAdministratorAsync();
 app.UseExceptionHandler();
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 app.MapOpenApi();
 
 // ── Identity endpoints ────────────────────────────────────────────────────────

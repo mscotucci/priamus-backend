@@ -17,8 +17,12 @@ A trip started and not ended yet. A driver has one at most. It has no amount.
 _Avoid_: open trip, active trip, current trip
 
 **Ended trip** (Viaggio concluso):
-A trip with its start and its end. It has its amount and its trip number, and never changes.
+A trip with its start and its end. It has its amount and its trip number, and never changes; attachments may still be added to it and removed from it, which changes nothing it saved.
 _Avoid_: closed trip, completed trip
+
+**Attachment** (Allegato):
+A file, a photo or a PDF, of one trip document (DDT, bolla or formulario rifiuti), that the driver adds to one of their own trips while it is in progress or after it has ended. A document may have many attachments; a trip may have attachments of documents its contract does not require.
+_Avoid_: required document (that is what the contract asks for, see Registry), upload, file (in texts for people)
 
 **Add a trip** (Inserire un viaggio):
 The driver's act of recording a trip to do; it may be started in the same act.

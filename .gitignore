@@ -486,3 +486,6 @@ $RECYCLE.BIN/
 
 # Claude Code local files
 .claude/
+
+# Local attachment files of the development store
+.local/

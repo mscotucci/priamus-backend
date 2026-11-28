@@ -501,6 +501,52 @@ public sealed class TripRegistryPricingTests : RegistryIntegrationTestBase
     }
 
     [Fact]
+    public async Task FindRequiredDocumentsAsync_AsksTheNamesOfTheContractInForce_WhateverTheStatusOfTheCustomer()
+    {
+        var customer = await SeedCustomerAsync(deactivated: true);
+        await SeedContractFor(
+            customer,
+            documents: [RequiredDocument.DailySummary, RequiredDocument.WasteForm, RequiredDocument.DeliveryNote]);
+
+        var documents = await ReadAsync(r => r.FindRequiredDocumentsAsync(customer.Id.Value, Day, Ct));
+
+        documents.ShouldBe(["DeliveryNote", "WasteForm", "DailySummary"]);
+    }
+
+    [Fact]
+    public async Task FindRequiredDocumentsAsync_WhenTheContractRequiresNone_AnswersNone()
+    {
+        var customer = await SeedCustomerAsync();
+        await SeedContractFor(customer, documents: []);
+
+        var documents = await ReadAsync(r => r.FindRequiredDocumentsAsync(customer.Id.Value, Day, Ct));
+
+        documents.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task FindRequiredDocumentsAsync_WhenTheCustomerHasNoContract_AnswersNone()
+    {
+        var customer = await SeedCustomerAsync();
+
+        var documents = await ReadAsync(r => r.FindRequiredDocumentsAsync(customer.Id.Value, Day, Ct));
+
+        documents.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task FindRequiredDocumentsAsync_WhenOnlyAContractOfAnotherPeriodExists_AnswersNone()
+    {
+        var customer = await SeedCustomerAsync();
+        await SeedContractFor(
+            customer, validFrom: Day.AddMonths(-3), validTo: Day.AddDays(-1), documents: [RequiredDocument.DeliveryNote]);
+
+        var documents = await ReadAsync(r => r.FindRequiredDocumentsAsync(customer.Id.Value, Day, Ct));
+
+        documents.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task PriceTripAsync_WhenTheCustomerHasNoContractCoveringTheDay_AnswersNotPriceable()
     {
         var customer = await SeedCustomerAsync("Alfa Srl");

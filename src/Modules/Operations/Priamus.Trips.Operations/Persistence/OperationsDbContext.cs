@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
+using Priamus.Trips.Operations.Domain.Attachments;
 using Priamus.Trips.Operations.Domain.Trips;
 
 namespace Priamus.Trips.Operations.Persistence;
@@ -25,6 +26,9 @@ public sealed class OperationsDbContext : DbContext
 
     /// <summary>The trips the drivers added.</summary>
     public DbSet<Trip> Trips => Set<Trip>();
+
+    /// <summary>The photos and PDFs attached to the trips.</summary>
+    public DbSet<TripAttachment> TripAttachments => Set<TripAttachment>();
 
     /// <summary>Takes the next trip number from the sequence; a number taken is never given again.</summary>
     /// <param name="cancellationToken">Cancels the query.</param>

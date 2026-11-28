@@ -1,3 +1,4 @@
+using Priamus.Trips.Operations.Domain.Attachments;
 using Priamus.Trips.Operations.Features.ListTripCustomers;
 using Priamus.Trips.Operations.Features.ListTripLocations;
 using Priamus.Trips.Operations.Features.ListTripVehicles;
@@ -29,7 +30,15 @@ public sealed record GetDriverHomeResponse(
 /// <summary>A trip in progress and what its end asks.</summary>
 /// <param name="Trip">The trip.</param>
 /// <param name="EndAsks">What ending it asks of the driver, by the contract of the trip day.</param>
-public sealed record InProgressTripDto(TripDto Trip, TripEndAsks EndAsks);
+/// <param name="Documents">The three trip documents, the required ones first, each with how many files it holds.</param>
+public sealed record InProgressTripDto(
+    TripDto Trip, TripEndAsks EndAsks, IReadOnlyList<TripDocumentStateDto> Documents);
+
+/// <summary>Whether a document of a trip is required and how many files are attached to it.</summary>
+/// <param name="Document">Which document.</param>
+/// <param name="Required">Whether the contract requires it.</param>
+/// <param name="AttachmentCount">How many files are attached.</param>
+public sealed record TripDocumentStateDto(TripDocument Document, bool Required, int AttachmentCount);
 
 /// <summary>A planned trip and the days left before it expires.</summary>
 /// <param name="Trip">The trip.</param>

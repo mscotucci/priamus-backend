@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Priamus.Trips.Operations.Domain.Attachments;
 using Priamus.Trips.Operations.Domain.Trips;
 using Priamus.Trips.Operations.Persistence;
 using Priamus.Trips.Registry.Contracts;
@@ -33,7 +34,7 @@ internal sealed class ListMyTripsHandler
     /// <summary>
     /// Reads the session driver's ended trips whose day is today or one of the 6 days before (Italian day),
     /// the newest first by day then by start time (the one numbered last when both match), named by one
-    /// registry read.
+    /// registry read, each with the number of its required documents that have no attachment.
     /// </summary>
     public async Task<Result<MyTripsResponse>> HandleAsync(CancellationToken cancellationToken)
     {
@@ -57,6 +58,20 @@ internal sealed class ListMyTripsHandler
             [.. trips.SelectMany(t => new[] { t.PickupLocationId, t.DeliveryLocationId }.OfType<Guid>()).Distinct()],
             cancellationToken);
 
-        return new MyTripsResponse(today, [.. trips.Select(t => t.ToDto(names))]);
+        // One read for the files of all the listed trips.
+        var tripIds = trips.Select(t => t.Id).ToList();
+        var attached = (await _db.TripAttachments.AsNoTracking()
+            .Where(a => tripIds.Contains(a.TripId))
+            .Select(a => new { a.TripId, a.Document })
+            .Distinct()
+            .ToListAsync(cancellationToken))
+            .Select(a => (a.TripId, a.Document))
+            .ToHashSet();
+
+        return new MyTripsResponse(
+            today,
+            [.. trips.Select(t => new MyTripDto(
+                t.ToDto(names),
+                TripDocumentLayout.Required(t.RequiredDocuments).Count(d => !attached.Contains((t.Id, d)))))]);
     }
 }

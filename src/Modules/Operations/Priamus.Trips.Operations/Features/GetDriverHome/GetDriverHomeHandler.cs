@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Priamus.Trips.Operations.Application.Services;
+using Priamus.Trips.Operations.Domain.Attachments;
 using Priamus.Trips.Operations.Domain.Trips;
 using Priamus.Trips.Operations.Persistence;
 using Priamus.Trips.Registry.Contracts;
@@ -110,11 +111,21 @@ internal sealed class GetDriverHomeHandler
                 .Distinct()],
             cancellationToken);
 
-        var inProgressDto = inProgress is null
-            ? null
-            : new InProgressTripDto(
+        InProgressTripDto? inProgressDto = null;
+        if (inProgress is not null)
+        {
+            var attached = await _db.TripAttachments.AsNoTracking()
+                .Where(a => a.TripId == inProgress.Id)
+                .GroupBy(a => a.Document)
+                .Select(g => new { Document = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(g => g.Document, g => g.Count, cancellationToken);
+            var required = await inProgress.RequiredDocumentNamesAsync(_registry, cancellationToken);
+            inProgressDto = new InProgressTripDto(
                 inProgress.ToDto(names),
-                await _registry.FindEndAsksAsync(inProgress, cancellationToken));
+                await _registry.FindEndAsksAsync(inProgress, cancellationToken),
+                [.. TripDocumentLayout.Order(required).Select(d => new TripDocumentStateDto(
+                    d.Document, d.Required, attached.GetValueOrDefault(d.Document)))]);
+        }
 
         var plannedDtos = planned.Select(t => new PlannedTripDto(t.ToDto(names), t.DaysToExpiry(today))).ToList();
 

@@ -38,6 +38,10 @@ public static class ApiFactory
                 // empty value keeps every test host free of an administrator unless a test sets one.
                 builder.UseSetting("Identity:BootstrapAdmin:Username", string.Empty);
                 builder.UseSetting("Identity:BootstrapAdmin:Password", string.Empty);
+                // Each host keeps its attachment files in its own temporary folder.
+                builder.UseSetting(
+                    "Operations:Attachments:DiskRoot",
+                    Path.Combine(Path.GetTempPath(), "priamus-trips-tests", Guid.NewGuid().ToString("N")));
                 builder.UseSetting("Jwt:Issuer", "test-issuer");
                 builder.UseSetting("Jwt:Audience", "test-audience");
                 builder.UseSetting("Jwt:SigningKey", "test-signing-key-endpoint-32chars!!");

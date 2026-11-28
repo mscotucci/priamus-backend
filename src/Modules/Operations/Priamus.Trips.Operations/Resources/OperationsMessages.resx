@@ -81,4 +81,19 @@
   <data name="Operations.Trip.DriverNotFound" xml:space="preserve">
     <value>Autista non trovato.</value>
   </data>
+  <data name="Operations.Attachment.NotFound" xml:space="preserve">
+    <value>Allegato non trovato.</value>
+  </data>
+  <data name="Operations.Attachment.InvalidDocument" xml:space="preserve">
+    <value>Documento non valido.</value>
+  </data>
+  <data name="Operations.Attachment.UnsupportedFile" xml:space="preserve">
+    <value>Si possono allegare solo foto o PDF.</value>
+  </data>
+  <data name="Operations.Attachment.TooLarge" xml:space="preserve">
+    <value>Il file è troppo grande: al massimo {0} MB.</value>
+  </data>
+  <data name="Operations.Attachment.TooMany" xml:space="preserve">
+    <value>Hai raggiunto il massimo di {0} file per questo viaggio.</value>
+  </data>
 </root>
