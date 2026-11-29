@@ -44,7 +44,7 @@ Done once, by hand. The region is the one of the Supabase project (North Europe 
 
    One replica at most: the upload rate limit is counted in the memory of the host.
 3. GitHub, for the `deploy` job of `.github/workflows/ci.yml`:
-   - secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (an app registration with a federated credential for this repository and the Contributor role on the resource group);
+   - secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` (an app registration with a federated credential for this repository and the Contributor role on the resource group). The subject of the credential must be exactly the one GitHub presents, which carries the numeric ids of the owner and of the repository (`repo:<owner>@<id>/<repository>@<id>:ref:refs/heads/master`): the `azure/login` step prints it as "subject claim";
    - variables `AZURE_CONTAINER_APP`, `AZURE_RESOURCE_GROUP`.
 4. After the first run of the job, make the package `ghcr.io/<owner>/<repository>` public in its GitHub settings, or give the container app a registry credential: the container app must be able to pull it.
 
