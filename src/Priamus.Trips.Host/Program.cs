@@ -58,15 +58,33 @@ builder.Services.AddRegistryModule(builder.Configuration);
 // ── Operations module ─────────────────────────────────────────────────────────
 builder.Services.AddOperationsModule(builder.Configuration);
 
+// ── CORS ──────────────────────────────────────────────────────────────────────
+// The frontend is served from another origin once deployed; in development it reaches the backend through
+// its dev-server proxy, so no origin is listed and no CORS header is ever sent. Requests carry the token in
+// the Authorization header, never a cookie, so credentials are not allowed.
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+if (allowedOrigins.Length > 0)
+{
+    builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
+        policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
+}
+
 var app = builder.Build();
 
 // ── Startup ───────────────────────────────────────────────────────────────────
-// Development applies pending migrations; elsewhere a dedicated pre-deploy job does.
-if (app.Environment.IsDevelopment())
+// Development applies pending migrations at startup. Elsewhere they are applied by hand, by running the host
+// with --migrate: it applies them and exits without serving. No pipeline does it (docs/deployment.md).
+var migrateOnly = args.Contains("--migrate");
+if (migrateOnly || app.Environment.IsDevelopment())
 {
     await app.Services.MigrateIdentityDatabaseAsync();
     await app.Services.MigrateRegistryDatabaseAsync();
     await app.Services.MigrateOperationsDatabaseAsync();
+}
+
+if (migrateOnly)
+{
+    return;
 }
 
 // The first administrator is created from configuration in every environment, only when no user exists.
@@ -74,6 +92,11 @@ await app.Services.BootstrapAdministratorAsync();
 
 // ── Middleware ────────────────────────────────────────────────────────────────
 app.UseExceptionHandler();
+if (allowedOrigins.Length > 0)
+{
+    app.UseCors();
+}
+
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();

@@ -7,6 +7,8 @@ using Priamus.Trips.Operations.Application.Abstractions;
 using Priamus.Trips.Operations.DependencyInjection;
 using Priamus.Trips.Operations.Domain.Attachments;
 using Priamus.Trips.Operations.Domain.Trips;
+using Priamus.Trips.Operations.Infrastructure.Storage;
+using Priamus.Trips.SharedKernel.Time;
 using Shouldly;
 using Xunit;
 
@@ -36,6 +38,8 @@ public sealed class AttachmentsRegistrationTests : IDisposable
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddSingleton(environment);
+        // The clock is registered by the Identity module in the host.
+        services.AddSingleton<IClock>(new SystemClock());
         services.AddOperationsModule(configuration);
         return services.BuildServiceProvider();
     }
@@ -49,6 +53,33 @@ public sealed class AttachmentsRegistrationTests : IDisposable
             () => _ = provider.GetRequiredService<IOptions<AttachmentsOptions>>().Value);
 
         failure.Failures.ShouldContain(f => f.Contains("DiskRoot"));
+    }
+
+    [Fact]
+    public void TheS3Store_IsBuiltFromItsSettings_WithoutADiskRoot()
+    {
+        using var provider = Build(new()
+        {
+            ["Operations:Attachments:Store"] = "S3",
+            ["Operations:Attachments:S3:Endpoint"] = "https://project.storage.example.com/storage/v1/s3",
+            ["Operations:Attachments:S3:Region"] = "eu-central-1",
+            ["Operations:Attachments:S3:Bucket"] = "trip-attachments",
+            ["Operations:Attachments:S3:AccessKey"] = "access",
+            ["Operations:Attachments:S3:SecretKey"] = "secret",
+        });
+
+        provider.GetRequiredService<IAttachmentStore>().ShouldBeOfType<S3AttachmentStore>();
+    }
+
+    [Fact]
+    public void TheS3Store_WithoutItsSettings_FailsOptionsValidation()
+    {
+        using var provider = Build(new() { ["Operations:Attachments:Store"] = "S3" });
+
+        var failure = Should.Throw<OptionsValidationException>(
+            () => _ = provider.GetRequiredService<IOptions<AttachmentsOptions>>().Value);
+
+        failure.Failures.ShouldContain(f => f.Contains("S3:Endpoint"));
     }
 
     [Fact]

@@ -131,4 +131,45 @@ public sealed class DiskAttachmentStoreTests : IDisposable
 
         (await ReadAsync((await _store.OpenAsync(key, TestContext.Current.CancellationToken))!)).ShouldBe("x");
     }
+
+    [Fact]
+    public async Task List_ReturnsEveryFileUnderAnAttachmentKey_WithWhenItWasWritten()
+    {
+        var before = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var first = NewKey();
+        var second = NewKey();
+        await _store.PutAsync(first, Bytes("x"), TestContext.Current.CancellationToken);
+        await _store.PutAsync(second, Bytes("y"), TestContext.Current.CancellationToken);
+        File.WriteAllText(Path.Combine(_root, "trips", "not-an-attachment.txt"), "x");
+
+        var listed = await _store.ListAsync(TestContext.Current.CancellationToken)
+            .ToListAsync(TestContext.Current.CancellationToken);
+
+        listed.Select(file => file.Key).ShouldBe([first, second], ignoreOrder: true);
+        listed.ShouldAllBe(file => file.LastModified > before);
+    }
+
+    [Fact]
+    public async Task List_AStoreNeverWritten_IsEmpty()
+    {
+        (await _store.ListAsync(TestContext.Current.CancellationToken)
+            .ToListAsync(TestContext.Current.CancellationToken)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task List_AllowsDeletingWhileGoingThroughTheFiles()
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            await _store.PutAsync(NewKey(), Bytes("x"), TestContext.Current.CancellationToken);
+        }
+
+        await foreach (var file in _store.ListAsync(TestContext.Current.CancellationToken))
+        {
+            await _store.DeleteAsync(file.Key, TestContext.Current.CancellationToken);
+        }
+
+        (await _store.ListAsync(TestContext.Current.CancellationToken)
+            .ToListAsync(TestContext.Current.CancellationToken)).ShouldBeEmpty();
+    }
 }

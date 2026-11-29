@@ -16,6 +16,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Local-only settings and credentials: never part of what is published or of the container image. -->
+    <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Priamus.Trips.SharedKernel\Priamus.Trips.SharedKernel.csproj" />
     <ProjectReference Include="..\Priamus.Trips.SharedKernel.Http\Priamus.Trips.SharedKernel.Http.csproj" />
     <ProjectReference Include="..\Modules\Identity\Priamus.Trips.Identity\Priamus.Trips.Identity.csproj" />

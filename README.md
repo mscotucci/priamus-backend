@@ -46,8 +46,10 @@ Photos and PDFs attached to a trip are kept by a file store chosen by configurat
 
 | Key | Default | Meaning |
 |---|---|---|
-| `Store` | `Disk` | The store that keeps the files; `Disk` is the only one for now. |
+| `Store` | `Disk` | The store that keeps the files: `Disk` (a local folder) or `S3` (a bucket of an S3-compatible service). |
 | `DiskRoot` | none | Folder of the `Disk` store. Required: outside Development the host does not start without it. A relative path is resolved against the host's content root, not the working directory. Development uses `.local/attachments` (`src/Priamus.Trips.Host/.local/attachments`, git-ignored). |
+| `S3:Endpoint`, `S3:Region`, `S3:Bucket`, `S3:AccessKey`, `S3:SecretKey` | none | Settings of the `S3` store, all required for it. The endpoint is the address of the service without the bucket; the bucket must already exist. Requests are signed with AWS Signature Version 4, with no vendor library. |
+| `OrphanGracePeriod` | `1.00:00:00` (one day) | How old a file with no attachment row must be before the sweep deletes it. The sweep runs a few minutes after the host starts and then once a day. |
 | `MaxFileBytes` | `10485760` (10 MB) | Largest file accepted. |
 | `MaxPerTrip` | `20` | Most attachments a trip can hold. |
 | `UploadsPerMinute` | `30` | Most uploads one user can send in a minute; more are answered 429. |
@@ -57,7 +59,7 @@ Photos and PDFs attached to a trip are kept by a file store chosen by configurat
 At startup, in every environment, the host creates the first `Admin` from the configuration section `Identity:BootstrapAdmin` (`Username`, `Password`), but only when the users table is empty. Once any user exists the section is ignored (logged) and nothing is created or changed.
 
 - **Development**: `appsettings.Development.json` carries a local-only administrator (`admin`, see the file for the password); after `dotnet run` you can sign in through `POST /api/identity/auth/login`.
-- **Production**: supply the two values as secrets, for example the environment variables `Identity__BootstrapAdmin__Username` and `Identity__BootstrapAdmin__Password`. The schema must already be migrated by the pre-deploy job: the bootstrap runs after it and the host does not start if the users table is missing.
+- **Production**: supply the two values as secrets, for example the environment variables `Identity__BootstrapAdmin__Username` and `Identity__BootstrapAdmin__Password`. The schema must already be migrated, by hand, with the host run with `--migrate` (see [`docs/deployment.md`](docs/deployment.md)): the bootstrap runs after it and the host does not start if the users table is missing.
 - The password follows the same rule as every user (8-128 characters, at least one letter, one digit and one special character) and the user name the rule of `Username`; when either breaks its rule the host does not start. With no (or incomplete) configuration and no users, the host starts and logs a warning: nobody can sign in.
 - There is no endpoint to change a password yet (see `docs/backlog.md`): choose the production password knowing it cannot be rotated through the API.
 

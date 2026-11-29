@@ -14,6 +14,7 @@ using Priamus.Trips.Operations.Features.AddAttachment;
 using Priamus.Trips.Operations.Infrastructure.Storage;
 using Priamus.Trips.Operations.Persistence.DependencyInjection;
 using Priamus.Trips.Operations.Resources;
+using Priamus.Trips.SharedKernel.Time;
 
 namespace Priamus.Trips.Operations.DependencyInjection;
 
@@ -64,9 +65,14 @@ public static class OperationsModuleExtensions
             {
                 AttachmentStoreKind.Disk => new DiskAttachmentStore(
                     Path.GetFullPath(options.DiskRoot, provider.GetRequiredService<IHostEnvironment>().ContentRootPath)),
+                AttachmentStoreKind.S3 => new S3AttachmentStore(options.S3, provider.GetRequiredService<IClock>()),
                 _ => throw new InvalidOperationException($"Unknown attachment store '{options.Store}'."),
             };
         });
+
+        // Files left without a row by a request cancelled before its commit are deleted by a daily sweep.
+        services.AddScoped<OrphanAttachmentSweep>();
+        services.AddHostedService<OrphanAttachmentSweepService>();
 
         // Uploads are limited per signed-in user; the limit is read from the options when the limiter is built.
         services.AddRateLimiter(options => options.RejectionStatusCode = StatusCodes.Status429TooManyRequests);

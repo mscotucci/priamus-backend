@@ -81,6 +81,29 @@ public sealed class DiskAttachmentStore : IAttachmentStore
         return Task.CompletedTask;
     }
 
+    /// <inheritdoc />
+    public IAsyncEnumerable<StoredAttachmentFile> ListAsync(CancellationToken cancellationToken) =>
+        Files().ToAsyncEnumerable();
+
+    private IEnumerable<StoredAttachmentFile> Files()
+    {
+        var folder = Path.Combine(_root, "trips");
+        if (!Directory.Exists(folder))
+        {
+            yield break;
+        }
+
+        // Read whole before the first file is returned, so that a caller may delete while it goes through them.
+        foreach (var path in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+        {
+            var key = Path.GetRelativePath(_root, path).Replace(Path.DirectorySeparatorChar, '/');
+            if (AttachmentKey.IsValid(key))
+            {
+                yield return new StoredAttachmentFile(key, new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
+            }
+        }
+    }
+
     private string PathOf(string key)
     {
         if (!AttachmentKey.IsValid(key))

@@ -15,4 +15,10 @@ public interface IAttachmentStore
 
     /// <summary>Deletes the file under <paramref name="key"/>; nothing happens when there is none.</summary>
     Task DeleteAsync(string key, CancellationToken cancellationToken);
+
+    /// <summary>Lists the files kept under an attachment key, in no promised order.</summary>
+    IAsyncEnumerable<StoredAttachmentFile> ListAsync(CancellationToken cancellationToken);
 }
+
+/// <summary>A file the store keeps: its key and when it was last written.</summary>
+public sealed record StoredAttachmentFile(string Key, DateTimeOffset LastModified);

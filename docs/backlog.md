@@ -11,10 +11,8 @@ Work deferred on purpose, with the decision that deferred it. Items leave this f
 
 ## Attachments (recorded 2026-11-28)
 
-- **The S3-compatible attachment store.** The trip-attachments slice delivers the local-folder store alone (ADR 0018). Before the first deploy: an implementation of the store interface that speaks S3 over HTTP with SigV4 signing, no vendor SDK, tested against MinIO, for Supabase Storage in production. Decided by Michele at the grilling of 2026-11-28.
 - **Recovering and purging removed attachments.** A removed attachment keeps its row and its file (RNF-10). A way for the back office to recover one, and a job that deletes for good the files removed more than N days ago, are left out of the trip-attachments slice (grilling of 2026-11-28).
 - **Antivirus scan of attachments.** The trip-attachments slice accepts JPEG and PDF recognised by their first bytes, but a valid malicious PDF would still reach the back office. Before production: scan each file with ClamAV (a separate service, spoken to over its own simple protocol, no library) before it is stored. Decided by Michele at the grilling of 2026-11-28; the risk until then is a PDF opened in the browser's isolated viewer.
-- **Sweep of orphan attachment files.** A request cancelled before the commit (a phone dropping mid-send) can leave a file with no row, by design: the commit may have landed, so the handler does not delete it. To come with the S3-compatible store: a job that deletes the files under `trips/` that have no `trip_attachments` row and are older than a grace period.
 
 ## Registry — vehicle rates (recorded 2026-11-20)
 
@@ -47,7 +45,6 @@ The Identity module was built in May 2026, before the rules in `docs/context.md`
 
 - **Change-password endpoint.** The first administrator's password comes from configuration and nothing in the API can change it; needed before any real use.
 - **A disabled user's access token** is accepted by every endpoint but `me` until it expires, at most one hour (ADR 0005); rejecting it on every endpoint would cost a database read per request.
-- **CORS.** The frontend reaches the backend through its dev-server proxy in development; the policy is decided with the deployment.
 
 ## Documentation
 

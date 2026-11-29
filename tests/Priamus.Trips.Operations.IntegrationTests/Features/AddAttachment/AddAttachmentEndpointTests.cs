@@ -534,5 +534,8 @@ public sealed class AddAttachmentEndpointTests : AttachmentEndpointTestBase
             Files.Remove(key);
             return Task.CompletedTask;
         }
+
+        public IAsyncEnumerable<StoredAttachmentFile> ListAsync(CancellationToken cancellationToken) =>
+            Files.Keys.Select(key => new StoredAttachmentFile(key, DateTimeOffset.MinValue)).ToAsyncEnumerable();
     }
 }
