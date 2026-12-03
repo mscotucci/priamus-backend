@@ -9,6 +9,10 @@ Work deferred on purpose, with the decision that deferred it. Items leave this f
 
 - **Planning of trips by the back office.** A trip can exist before it starts (a planned trip: vehicle, customer and locations, without a day), decided at the grilling of 2026-11-24. The same state can carry a planning: the back office adds planned trips for a driver, with the day they are meant for, and the driver finds them on the home and starts them. What it needs beyond what exists: who may add a trip for a driver, a planned day (left out on purpose while the driver alone plans: it would be a forecast), and what happens to a planned trip not done on its day. Noted by Michele on 2026-11-24; not analysed.
 
+## Daily summary (recorded 2026-11-30)
+
+- **The daily summary is skipped until Priamus says what it is.** The seventh slice of the roadmap was opened on 2026-11-30 and skipped by Michele at its first question: the PRD (US-16, §7.2, RF-13 to RF-14bis) says how the system treats the summary, not what the photographed sheet is nor what the customer uses it for. A contract can still require it (`RequiredDocument.DailySummary`) and an ended trip still saves it among its required documents; nothing collects it, shows it or raises an anomaly for it. To ask Priamus at the December demo: what the sheet is and who signs it; whether it is one per driver and day even with several customers that require it, or one per customer; whether the free text of the PRD is used; whether the day is the calendar day or an operating day with a cut hour for night shifts; whether the threshold hour of the notice and the cut-off are wanted. Starting proposals, none decided: the calendar day of the trip, due when a trip of the day requires it, no threshold, made of its files with no text, shown in the trip's drawer.
+
 ## Attachments (recorded 2026-11-28)
 
 - **Recovering and purging removed attachments.** A removed attachment keeps its row and its file (RNF-10). A way for the back office to recover one, and a job that deletes for good the files removed more than N days ago, are left out of the trip-attachments slice (grilling of 2026-11-28).
