@@ -7,7 +7,8 @@ namespace Priamus.Trips.Operations.Features.GetDriverHome;
 
 /// <summary>
 /// What the driver home shows: the driver's name, the trip in progress, the planned trips, the trips the
-/// driver can repeat and how many trips the driver ended today and in the last seven days.
+/// driver can repeat, how many trips the driver ended today and in the last seven days and how many still
+/// miss a required document.
 /// </summary>
 /// <param name="FirstName">The driver's first name.</param>
 /// <param name="LastName">The driver's last name.</param>
@@ -18,6 +19,8 @@ namespace Priamus.Trips.Operations.Features.GetDriverHome;
 /// <param name="EndedToday">How many of the driver's ended trips have today as their day.</param>
 /// <param name="EndedInLastSevenDays">How many of the driver's ended trips have a day of today or one of the 6
 /// days before.</param>
+/// <param name="TripsMissingDocuments">How many of the driver's ended trips, of any age, still miss a required
+/// document the back office has not accepted.</param>
 public sealed record GetDriverHomeResponse(
     string FirstName,
     string LastName,
@@ -25,7 +28,8 @@ public sealed record GetDriverHomeResponse(
     IReadOnlyList<PlannedTripDto> Planned,
     IReadOnlyList<RepeatableTripDto> RepeatableTrips,
     int EndedToday,
-    int EndedInLastSevenDays);
+    int EndedInLastSevenDays,
+    int TripsMissingDocuments);
 
 /// <summary>A trip in progress and what its end asks.</summary>
 /// <param name="Trip">The trip.</param>

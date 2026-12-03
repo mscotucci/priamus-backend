@@ -175,7 +175,7 @@ public sealed class ListMyTripsEndpointTests : OperationsIntegrationTestBase
 
         // Assert
         Customers(body).ShouldBe(["Alfa SRL"]);
-        body.EnumerateObject().Select(p => p.Name).ShouldBe(["today", "trips"], ignoreOrder: true);
+        body.EnumerateObject().Select(p => p.Name).ShouldBe(["today", "trips", "olderMissingDocuments"], ignoreOrder: true);
         body.GetProperty("trips")[0].EnumerateObject().Select(p => p.Name).ShouldBe(
             ["trip", "missingDocuments"], ignoreOrder: true);
         body.GetProperty("trips")[0].GetProperty("trip").EnumerateObject().Select(p => p.Name).ShouldBe(
@@ -234,15 +234,85 @@ public sealed class ListMyTripsEndpointTests : OperationsIntegrationTestBase
         body.GetProperty("trips")[0].GetProperty("missingDocuments").GetInt32().ShouldBe(1);
     }
 
-    private async Task<TripId> SaveEndedAsync(DateTime at, string[] requiredDocuments)
+    [Fact]
+    public async Task Get_OlderMissingDocuments_HoldsOnlyOldOpenOwnTripsOldestFirstWithTheirMissingCount()
+    {
+        // Arrange: three open old trips of the driver (saved newest first), and one that is complete, one
+        // accepted, one of another driver, one that requires nothing and one recent that is open.
+        await SaveEndedAsync(NowUtc.AddDays(-20), ["DeliveryNote"]);
+        var twoMissing = await SaveEndedAsync(NowUtc.AddDays(-40), ["DeliveryNote", "DeliverySlip", "WasteForm"]);
+        await AttachAsync(twoMissing, TripDocument.WasteForm);
+        await SaveEndedAsync(NowUtc.AddDays(-30), ["DeliverySlip"]);
+        var complete = await SaveEndedAsync(NowUtc.AddDays(-25), ["DeliveryNote"]);
+        await AttachAsync(complete, TripDocument.DeliveryNote);
+        await SaveEndedAsync(NowUtc.AddDays(-22), ["DeliveryNote"], accepted: true);
+        await SaveEndedAsync(NowUtc.AddDays(-21), ["DeliveryNote"], driverId: Guid.NewGuid());
+        await SaveEndedAsync(NowUtc.AddDays(-19), []);
+        await SaveEndedAsync(NowUtc.AddDays(-1), ["DeliveryNote"]);
+        await using var factory = CreateFactory();
+
+        // Act
+        var body = await ReadAsync(await DriverClient(factory).GetAsync(Url, Ct));
+
+        // Assert
+        var older = body.GetProperty("olderMissingDocuments").EnumerateArray().ToList();
+        older.Select(t => t.GetProperty("trip").GetProperty("day").GetString())
+            .ShouldBe(["2026-05-06", "2026-05-16", "2026-05-26"]);
+        older.Select(t => t.GetProperty("missingDocuments").GetInt32()).ShouldBe([2, 1, 1]);
+        body.GetProperty("trips").GetArrayLength().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Get_AnAcceptedTrip_StaysInTheSevenDaysWithItsPillAndLeavesOnceOlder()
+    {
+        // Arrange
+        await SaveEndedAsync(NowUtc.AddDays(-3), ["DeliveryNote"], accepted: true);
+        await SaveEndedAsync(NowUtc.AddDays(-30), ["DeliveryNote"], accepted: true);
+        await using var factory = CreateFactory();
+
+        // Act
+        var body = await ReadAsync(await DriverClient(factory).GetAsync(Url, Ct));
+
+        // Assert
+        body.GetProperty("trips").EnumerateArray().Select(t => t.GetProperty("missingDocuments").GetInt32())
+            .ShouldBe([1]);
+        body.GetProperty("olderMissingDocuments").GetArrayLength().ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Get_AnOldTripOnceItsMissingDocumentIsAttached_LeavesTheOlderList()
+    {
+        // Arrange
+        var trip = await SaveEndedAsync(NowUtc.AddDays(-30), ["DeliveryNote"]);
+        await using var factory = CreateFactory();
+        var driver = DriverClient(factory);
+
+        // Act
+        var before = await ReadAsync(await driver.GetAsync(Url, Ct));
+        await AttachAsync(trip, TripDocument.DeliveryNote);
+        var after = await ReadAsync(await driver.GetAsync(Url, Ct));
+
+        // Assert
+        before.GetProperty("olderMissingDocuments").GetArrayLength().ShouldBe(1);
+        after.GetProperty("olderMissingDocuments").GetArrayLength().ShouldBe(0);
+    }
+
+    private async Task<TripId> SaveEndedAsync(
+        DateTime at, string[] requiredDocuments, bool accepted = false, Guid? driverId = null)
     {
         var inItaly = new FixedClockStub(at).NowInItaly();
         var trip = TripSeeder.Build(
-            TripId.New(), _driverId, _alfa.Id, _tractor.Id, null, null, null,
+            TripId.New(), driverId ?? _driverId, _alfa.Id, _tractor.Id, null, null, null,
             DateOnly.FromDateTime(inItaly), TimeOnly.FromDateTime(inItaly), TimeOnly.FromDateTime(inItaly).AddMinutes(1),
             null, null,
             TripSeeder.Priced(Priamus.Trips.Registry.Contracts.TripMeasureKind.StartAndEnd, 100m) with { RequiredDocuments = requiredDocuments },
             number: at.Ticks, NowUtc, FakeCurrentUser.ActorId);
+        if (accepted)
+        {
+            trip.AcceptIssue("Not coming.", NowUtc, FakeCurrentUser.ActorId, new HashSet<TripDocument>())
+                .IsSuccess.ShouldBeTrue();
+        }
+
         await using var db = NewContext();
         db.Trips.Add(trip);
         await db.SaveChangesAsync(Ct);

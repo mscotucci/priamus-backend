@@ -58,4 +58,46 @@ internal static class TripDocumentsMapping
                 (IReadOnlyList<TripAttachmentDto>)[.. attachments.Where(a => a.Document == d.Document).Select(TripAttachmentDto.From)])),
         ];
     }
+
+    /// <summary>
+    /// The documents of the trip that have an attachment not removed: the set <c>TripIssue</c> reads.
+    /// </summary>
+    /// <param name="db">The database that holds the attachments.</param>
+    /// <param name="tripId">The trip.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    public static async Task<IReadOnlySet<TripDocument>> AttachedDocumentsAsync(
+        this OperationsDbContext db, TripId tripId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+
+        return (await db.TripAttachments.AsNoTracking()
+            .Where(a => a.TripId == tripId)
+            .Select(a => a.Document)
+            .Distinct()
+            .ToListAsync(cancellationToken)).ToHashSet();
+    }
+
+    /// <summary>
+    /// The documents that have an attachment not removed, for each of the given trips, in one read. A trip with
+    /// none is not a key of the result.
+    /// </summary>
+    /// <param name="db">The database that holds the attachments.</param>
+    /// <param name="tripIds">The trips.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    public static async Task<IReadOnlyDictionary<TripId, IReadOnlySet<TripDocument>>> AttachedDocumentsAsync(
+        this OperationsDbContext db, IReadOnlyCollection<TripId> tripIds, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(tripIds);
+
+        var rows = await db.TripAttachments.AsNoTracking()
+            .Where(a => tripIds.Contains(a.TripId))
+            .Select(a => new { a.TripId, a.Document })
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .GroupBy(r => r.TripId)
+            .ToDictionary(g => g.Key, g => (IReadOnlySet<TripDocument>)g.Select(r => r.Document).ToHashSet());
+    }
 }

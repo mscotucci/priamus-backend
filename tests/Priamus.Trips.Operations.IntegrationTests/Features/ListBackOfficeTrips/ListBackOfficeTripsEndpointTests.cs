@@ -1,13 +1,18 @@
 using System.Net;
+using System.Data.Common;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Priamus.Trips.IntegrationTesting;
+using Priamus.Trips.Operations.Domain.Attachments;
 using Priamus.Trips.Operations.Domain.Trips;
 using Priamus.Trips.Operations.IntegrationTests.Infrastructure;
 using Priamus.Trips.Operations.IntegrationTests.TestData;
+using Priamus.Trips.Operations.Persistence;
 using Priamus.Trips.Registry.Contracts;
 using Priamus.Trips.SharedKernel.Time;
 using Shouldly;
@@ -50,7 +55,7 @@ public sealed class ListBackOfficeTripsEndpointTests : OperationsIntegrationTest
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private WebApplicationFactory<Program> CreateFactory() =>
+    private WebApplicationFactory<Program> CreateFactory(DbCommandInterceptor? interceptor = null) =>
         ApiFactory.Create(
             ConnectionString,
             services =>
@@ -58,6 +63,10 @@ public sealed class ListBackOfficeTripsEndpointTests : OperationsIntegrationTest
                 services.RemoveAll<IClock>();
                 services.AddSingleton<IClock>(new FixedClockStub(NowUtc));
                 services.AddSingleton<ITripRegistry>(_registry);
+                if (interceptor is not null)
+                {
+                    services.ConfigureDbContext<OperationsDbContext>(o => o.AddInterceptors(interceptor));
+                }
             },
             useTestAuthentication: true);
 
@@ -80,7 +89,7 @@ public sealed class ListBackOfficeTripsEndpointTests : OperationsIntegrationTest
 
     private static int TotalCount(JsonElement body) => body.GetProperty("trips").GetProperty("totalCount").GetInt32();
 
-    private Task SeedEndedAsync(
+    private async Task<Guid> SeedEndedAsync(
         long number,
         DateOnly day,
         TripCustomer? customer = null,
@@ -93,7 +102,9 @@ public sealed class ListBackOfficeTripsEndpointTests : OperationsIntegrationTest
         decimal total = 60m,
         TimeOnly? start = null,
         bool isNight = false,
-        bool nightSurcharge = true)
+        bool nightSurcharge = true,
+        string[]? required = null,
+        bool accepted = false)
     {
         var trip = TripSeeder.Build(
             TripId.New(),
@@ -108,13 +119,52 @@ public sealed class ListBackOfficeTripsEndpointTests : OperationsIntegrationTest
             new TimeOnly(10, 0),
             measure == RegistryContracts.TripMeasureKind.Weight ? 1000 : null,
             measure == RegistryContracts.TripMeasureKind.Distance ? 50 : null,
-            TripSeeder.Priced(measure, total, isNight: isNight, nightSurcharge: nightSurcharge),
+            TripSeeder.Priced(measure, total, isNight: isNight, nightSurcharge: nightSurcharge) with
+            {
+                RequiredDocuments = required ?? [],
+            },
             number,
             NowUtc,
             FakeCurrentUser.ActorId);
+        if (accepted)
+        {
+            trip.AcceptIssue("Mai arrivato.", NowUtc, FakeCurrentUser.ActorId, new HashSet<TripDocument>())
+                .IsSuccess.ShouldBeTrue();
+        }
 
-        return new TripSeeder(ConnectionString).SaveAsync(trip);
+        await new TripSeeder(ConnectionString).SaveAsync(trip);
+        return trip.Id.Value;
     }
+
+    private async Task AttachAsync(Guid tripId, TripDocument document)
+    {
+        await using var db = new OperationsDbContext(
+            new DbContextOptionsBuilder<OperationsDbContext>().UseNpgsql(ConnectionString).Options);
+        db.TripAttachments.Add(TripAttachment.Add(
+            new TripAttachmentId(Guid.NewGuid()), new TripId(tripId), document, AttachmentFileKind.Jpeg, 64,
+            NowUtc, FakeCurrentUser.ActorId));
+        await db.SaveChangesAsync(Ct);
+    }
+
+    private async Task RemoveAttachmentsAsync(Guid tripId)
+    {
+        await using var db = new OperationsDbContext(
+            new DbContextOptionsBuilder<OperationsDbContext>().UseNpgsql(ConnectionString).Options);
+        foreach (var attachment in await db.TripAttachments.Where(a => a.TripId == new TripId(tripId)).ToListAsync(Ct))
+        {
+            attachment.Remove(NowUtc, FakeCurrentUser.ActorId);
+        }
+
+        await db.SaveChangesAsync(Ct);
+    }
+
+    private static int OpenIssues(JsonElement body) => body.GetProperty("openIssues").GetInt32();
+
+    private static string?[] MissingOf(JsonElement item) =>
+        [.. item.GetProperty("missingDocuments").EnumerateArray().Select(d => d.GetString())];
+
+    private static readonly string[] Ddt = ["DeliveryNote"];
+    private static readonly string[] DdtAndForm = ["DeliveryNote", "WasteForm"];
 
     private Task SeedInProgressAsync(DateOnly day, TimeOnly start, bool deleted = false)
     {
@@ -608,5 +658,258 @@ public sealed class ListBackOfficeTripsEndpointTests : OperationsIntegrationTest
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Get_Issues_ListsEveryOpenIssueWhateverItsDayOldestFirstThenByNumberAndNothingElse()
+    {
+        // Arrange
+        await SeedEndedAsync(5, Today.AddDays(-30), required: Ddt);
+        await SeedEndedAsync(3, Today.AddDays(-30), required: DdtAndForm);
+        await SeedEndedAsync(9, Today, required: Ddt);
+        await SeedEndedAsync(11, Today.AddDays(-40), required: Ddt, accepted: true);
+        await SeedEndedAsync(12, Today.AddDays(-40), required: []);
+        var complete = await SeedEndedAsync(14, Today.AddDays(-40), required: Ddt);
+        await AttachAsync(complete, TripDocument.DeliveryNote);
+        await SeedInProgressAsync(Today, new TimeOnly(9, 0));
+        await SeedPlannedAsync(NowUtc);
+        await SeedPlannedAsync(NowUtc, deleted: true);
+
+        // Act
+        var body = await GetAsync("?issues=true");
+
+        // Assert
+        Numbers(body).ShouldBe([3, 5, 9]);
+        TotalCount(body).ShouldBe(3);
+        body.GetProperty("figures").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Get_Issues_IsPagedByTheRequestedSizeAndKeepsTheTotalCount()
+    {
+        // Arrange
+        for (var number = 1; number <= 5; number++)
+        {
+            await SeedEndedAsync(number, Today.AddDays(-number), required: Ddt);
+        }
+
+        // Act
+        var first = await GetAsync("?issues=true&pageSize=2&page=1");
+        var last = await GetAsync("?issues=true&pageSize=2&page=3");
+
+        // Assert
+        Numbers(first).ShouldBe([5, 4]);
+        Numbers(last).ShouldBe([1]);
+        TotalCount(first).ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task Get_Issues_AppliesTheSearchAndEachFilterOfTheList()
+    {
+        // Arrange
+        await SeedEndedAsync(1, Today, customer: _alfa, driver: _mario, vehicle: _tractor, pickup: _north, required: Ddt);
+        await SeedEndedAsync(2, Today, customer: _beta, driver: _luisa, vehicle: _otherTractor, delivery: _south, required: Ddt);
+        await SeedEndedAsync(3, Today, customer: _alfa, driver: _mario, vehicle: _tractor, trailer: _trailer, required: Ddt);
+
+        // Act
+        var byCustomer = await GetAsync($"?issues=true&customerId={_beta.Id}");
+        var byDriver = await GetAsync($"?issues=true&driverId={_luisa}");
+        var byVehicle = await GetAsync($"?issues=true&vehicleId={_trailer.Id}");
+        var byLocation = await GetAsync($"?issues=true&locationId={_north.Id}");
+        var byNumber = await GetAsync("?issues=true&search=2");
+
+        // Assert
+        Numbers(byCustomer).ShouldBe([2]);
+        Numbers(byDriver).ShouldBe([2]);
+        Numbers(byVehicle).ShouldBe([3]);
+        Numbers(byLocation).ShouldBe([1]);
+        Numbers(byNumber).ShouldBe([2]);
+    }
+
+    [Theory]
+    [InlineData("view=InProgress")]
+    [InlineData("view=Planned")]
+    [InlineData("from=2026-06-01&to=2026-06-30")]
+    [InlineData("mode=Distance")]
+    [InlineData("sortColumn=day")]
+    public async Task Get_IssuesWithAnythingThatDoesNotBelongToThem_Returns400(string query)
+    {
+        // Arrange
+        await using var factory = CreateFactory();
+
+        // Act
+        var response = await BackOffice(factory).GetAsync($"{Url}?issues=true&{query}", Ct);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Get_EveryRead_CountsAllTheOpenIssuesWhateverTheViewPeriodFilterOrSearch()
+    {
+        // Arrange
+        await SeedEndedAsync(1, Today.AddDays(-60), customer: _alfa, required: Ddt);
+        await SeedEndedAsync(2, Today, customer: _beta, driver: _luisa, required: DdtAndForm);
+        await SeedEndedAsync(3, Today, required: Ddt, accepted: true);
+        await SeedEndedAsync(4, Today, required: []);
+        await SeedInProgressAsync(Today, new TimeOnly(9, 0));
+        await SeedPlannedAsync(NowUtc);
+
+        // Act
+        var bodies = new[]
+        {
+            await GetAsync(),
+            await GetAsync("?view=InProgress"),
+            await GetAsync("?view=Planned"),
+            await GetAsync("?from=2026-06-15&to=2026-06-15"),
+            await GetAsync($"?customerId={_beta.Id}"),
+            await GetAsync("?search=4"),
+            await GetAsync("?issues=true"),
+            await GetAsync($"?issues=true&driverId={_luisa}"),
+            await GetAsync("?search=zzz"),
+        };
+
+        // Assert
+        bodies.Select(OpenIssues).ShouldAllBe(count => count == 2);
+    }
+
+    [Fact]
+    public async Task Get_WithNoOpenIssue_CountsZero()
+    {
+        // Arrange
+        await SeedEndedAsync(1, Today, required: Ddt, accepted: true);
+
+        // Act
+        var body = await GetAsync();
+
+        // Assert
+        OpenIssues(body).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Get_Issues_FollowsAnAttachmentAddedAndRemovedWithNoActOfTheBackOffice()
+    {
+        // Arrange
+        var tripId = await SeedEndedAsync(1, Today.AddDays(-20), required: Ddt);
+
+        // Act
+        var before = await GetAsync("?issues=true");
+        await AttachAsync(tripId, TripDocument.DeliveryNote);
+        var attached = await GetAsync("?issues=true");
+        await RemoveAttachmentsAsync(tripId);
+        var removed = await GetAsync("?issues=true");
+
+        // Assert
+        Numbers(before).ShouldBe([1]);
+        OpenIssues(before).ShouldBe(1);
+        Items(attached).ShouldBeEmpty();
+        OpenIssues(attached).ShouldBe(0);
+        Numbers(removed).ShouldBe([1]);
+        OpenIssues(removed).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Get_Issues_NeverListsAnAcceptedTripWhateverHappensToItsAttachments()
+    {
+        // Arrange
+        var tripId = await SeedEndedAsync(1, Today.AddDays(-20), required: Ddt, accepted: true);
+        await AttachAsync(tripId, TripDocument.DeliveryNote);
+        await RemoveAttachmentsAsync(tripId);
+
+        // Act
+        var body = await GetAsync("?issues=true");
+
+        // Assert
+        Items(body).ShouldBeEmpty();
+        OpenIssues(body).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Get_Ended_EachRowNamesTheRequiredDocumentsItMissesAndAnAcceptedOrCompleteTripMissesNone()
+    {
+        // Arrange
+        var open = await SeedEndedAsync(1, Today, required: ["WasteForm", "DeliverySlip", "DeliveryNote", "DailySummary"]);
+        await AttachAsync(open, TripDocument.DeliverySlip);
+        await SeedEndedAsync(2, Today, required: DdtAndForm, accepted: true);
+        var complete = await SeedEndedAsync(3, Today, required: Ddt);
+        await AttachAsync(complete, TripDocument.DeliveryNote);
+        await SeedEndedAsync(4, Today, required: []);
+
+        // Act
+        var body = await GetAsync("?sortColumn=day&sortDirection=Ascending");
+
+        // Assert
+        var byNumber = Items(body).ToDictionary(i => i.GetProperty("number").GetInt64());
+        MissingOf(byNumber[1]).ShouldBe(["DeliveryNote", "WasteForm"]);
+        MissingOf(byNumber[2]).ShouldBeEmpty();
+        MissingOf(byNumber[3]).ShouldBeEmpty();
+        MissingOf(byNumber[4]).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Get_InProgressAndPlanned_RowsMissNothing()
+    {
+        // Arrange
+        await SeedInProgressAsync(Today, new TimeOnly(9, 0));
+        await SeedPlannedAsync(NowUtc);
+
+        // Act
+        var inProgress = await GetAsync("?view=InProgress");
+        var planned = await GetAsync("?view=Planned");
+
+        // Assert
+        MissingOf(Items(inProgress).ShouldHaveSingleItem()).ShouldBeEmpty();
+        MissingOf(Items(planned).ShouldHaveSingleItem()).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Get_Ended_ReadsTheAttachmentsOfThePageInTheSameNumberOfQueriesWhateverItsSize()
+    {
+        // Arrange
+        await SeedEndedAsync(1, Today, required: Ddt);
+        var one = await CountAttachmentQueriesAsync("?pageSize=1");
+        for (var number = 2; number <= 6; number++)
+        {
+            await SeedEndedAsync(number, Today, required: Ddt);
+        }
+
+        // Act
+        var many = await CountAttachmentQueriesAsync("?pageSize=6");
+
+        // Assert
+        one.ShouldBeGreaterThan(0);
+        many.ShouldBe(one);
+    }
+
+    private async Task<int> CountAttachmentQueriesAsync(string query)
+    {
+        var interceptor = new CommandCounter("trip_attachments");
+        await using var factory = CreateFactory(interceptor);
+        var client = BackOffice(factory);
+        (await client.GetAsync(Url, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        interceptor.Count = 0;
+
+        (await client.GetAsync(Url + query, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        return interceptor.Count;
+    }
+
+    /// <summary>Counts the commands whose text names a table.</summary>
+    private sealed class CommandCounter(string table) : DbCommandInterceptor
+    {
+        public int Count { get; set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains(table, StringComparison.Ordinal))
+            {
+                Count++;
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 }

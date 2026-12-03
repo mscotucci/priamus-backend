@@ -71,6 +71,87 @@ public sealed class AddAttachmentEndpointTests : AttachmentEndpointTestBase
     }
 
     [Theory]
+    [InlineData("DeliveryNote")]
+    [InlineData("WasteForm")]
+    public async Task Add_ToAnOldEndedTripMissingARequiredDocument_Returns201WhicheverDocumentIsSent(string document)
+    {
+        // Arrange: ended 30 days ago, its contract required the DDT and nothing is attached.
+        var tripId = await SeedEndedAsync(daysAgo: 30, required: ["DeliveryNote"]);
+        var attachmentId = Guid.NewGuid();
+        await using var factory = CreateFactory();
+
+        // Act
+        var response = await DriverClient(factory).SendAsync(Put(tripId.Value, attachmentId, document, Jpeg()), Ct);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await StoredAsync(factory, tripId, attachmentId)).ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData("complete")]
+    [InlineData("accepted")]
+    [InlineData("anotherDriver")]
+    public async Task Add_ToAnOldEndedTripThatIsNotAnOpenIssueOfTheDriver_Returns404AndKeepsNothing(string which)
+    {
+        // Arrange
+        var tripId = which switch
+        {
+            "complete" => await SeedCompleteOldTripAsync(),
+            "accepted" => await SeedEndedAsync(daysAgo: 30, required: ["DeliveryNote"], accepted: true),
+            _ => await SeedEndedAsync(daysAgo: 30, required: ["DeliveryNote"], driverId: Guid.NewGuid()),
+        };
+        var attachmentCount = (await AttachmentsAsync()).Count;
+        await using var factory = CreateFactory();
+
+        // Act
+        var response = await DriverClient(factory).SendAsync(Put(tripId.Value, Guid.NewGuid(), "WasteForm", Jpeg()), Ct);
+
+        // Assert
+        await response.ShouldBeProblemAsync(HttpStatusCode.NotFound, AttachmentErrors.NotFound, Ct);
+        (await AttachmentsAsync()).Count.ShouldBe(attachmentCount);
+    }
+
+    [Fact]
+    public async Task Add_TheLastMissingDocumentOfAnOldTrip_Returns201AndTheTripIsClosedToTheDriver()
+    {
+        // Arrange
+        var tripId = await SeedEndedAsync(daysAgo: 30, required: ["DeliveryNote"]);
+        await using var factory = CreateFactory();
+        var driver = DriverClient(factory);
+
+        // Act
+        var first = await driver.SendAsync(Put(tripId.Value, Guid.NewGuid(), "DeliveryNote", Jpeg()), Ct);
+        var next = await driver.SendAsync(Put(tripId.Value, Guid.NewGuid(), "DeliveryNote", Jpeg()), Ct);
+
+        // Assert
+        first.StatusCode.ShouldBe(HttpStatusCode.Created);
+        await next.ShouldBeProblemAsync(HttpStatusCode.NotFound, AttachmentErrors.NotFound, Ct);
+    }
+
+    [Fact]
+    public async Task Add_ToARecentTripWhoseMissingDocumentsWereAccepted_Returns201()
+    {
+        // Arrange
+        var tripId = await SeedEndedAsync(daysAgo: 3, required: ["DeliveryNote"], accepted: true);
+        await using var factory = CreateFactory();
+
+        // Act
+        var response = await DriverClient(factory).SendAsync(Put(tripId.Value, Guid.NewGuid(), "DeliveryNote", Jpeg()), Ct);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+    }
+
+    /// <summary>An ended trip of 30 days ago that required the DDT and has it.</summary>
+    private async Task<TripId> SeedCompleteOldTripAsync()
+    {
+        var tripId = await SeedEndedAsync(daysAgo: 30, required: ["DeliveryNote"]);
+        await AttachAsync(tripId, TripDocument.DeliveryNote);
+        return tripId;
+    }
+
+    [Theory]
     [InlineData("planned")]
     [InlineData("endedSevenDaysAgo")]
     [InlineData("anotherDriver")]

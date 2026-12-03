@@ -24,6 +24,14 @@ _Avoid_: closed trip, completed trip
 A file, a photo or a PDF, of one trip document (DDT, bolla or formulario rifiuti), that the driver adds to one of their own trips while it is in progress or after it has ended. A document may have many attachments; a trip may have attachments of documents its contract does not require.
 _Avoid_: required document (that is what the contract asks for, see Registry), upload, file (in texts for people)
 
+**Issue** (Anomalia):
+An ended trip with a document its contract required and no attachment of it, not accepted yet. It is read from the trip and its attachments, never stored: it ends when the driver attaches what is missing or the back office accepts it. While it lasts the trip stays open to its driver's attachments, whatever its age. The driver is told what is missing, never of an acceptance.
+_Avoid_: anomaly (in code), alert, error, missing document (that is one document; the issue is the trip's)
+
+**Accept an issue** (Accettare un'anomalia):
+The back office's act of closing an issue without the missing documents, with a reason. One acceptance covers the whole trip, is never undone, and holds whatever is attached or removed afterwards.
+_Avoid_: resolve (attaching resolves too), approve, ignore, close
+
 **Add a trip** (Inserire un viaggio):
 The driver's act of recording a trip to do; it may be started in the same act.
 _Avoid_: register (the act no longer exists), create, plan
@@ -66,5 +74,6 @@ _Avoid_: template, favourite (a favourite would be chosen and stored), route
 - An ended trip keeps for good what it was priced with (rate, night band, amount) and the documents its contract required; later changes of master data never change it.
 - A trip names its driver, customer, contract, vehicles and locations by id; they live in **Registry**.
 - A driver sees and works only on their own trips, and never a price, a rate or an amount.
-- The back office reads every trip of every driver, with its amount and the calculation it was saved with, and changes none.
+- The back office reads every trip of every driver, with its amount and the calculation it was saved with, and changes none; accepting an issue changes nothing the trip saved.
+- A planned trip and a trip in progress are never issues.
 - Depends on **Identity** for the current user, whose session names the driver.

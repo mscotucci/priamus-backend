@@ -40,6 +40,10 @@ internal sealed class TripConfiguration : IEntityTypeConfiguration<Trip>
             t.HasCheckConstraint(
                 "chk_trips_deleted",
                 "(deleted_at IS NULL) = (deleted_by IS NULL) AND (deleted_at IS NULL OR end_time IS NULL)");
+            t.HasCheckConstraint(
+                "chk_trips_issue_accepted",
+                "(issue_accepted_at IS NULL) = (issue_accepted_by IS NULL) " +
+                "AND (issue_accepted_at IS NULL) = (issue_acceptance_reason IS NULL)");
         });
 
         builder.HasKey(t => t.Id);
@@ -119,8 +123,7 @@ internal sealed class TripConfiguration : IEntityTypeConfiguration<Trip>
             .HasColumnName("measure_kind")
             .HasColumnType("text");
 
-        builder.Property(t => t.RequiredDocuments)
-            .HasConversion(new RequiredDocumentsConverter(), new RequiredDocumentsComparer())
+        builder.PrimitiveCollection(t => t.RequiredDocuments)
             .HasColumnName("required_documents")
             .HasColumnType("text[]")
             .IsRequired();
@@ -150,10 +153,23 @@ internal sealed class TripConfiguration : IEntityTypeConfiguration<Trip>
             .HasColumnName("deleted_by")
             .HasColumnType("uuid");
 
+        builder.Property(t => t.IssueAcceptedAt)
+            .HasColumnName("issue_accepted_at")
+            .HasColumnType("timestamptz");
+
+        builder.Property(t => t.IssueAcceptedBy)
+            .HasConversion(new UserIdConverter())
+            .HasColumnName("issue_accepted_by")
+            .HasColumnType("uuid");
+
+        builder.Property(t => t.IssueAcceptanceReason)
+            .HasColumnName("issue_acceptance_reason")
+            .HasColumnType("text");
+
         // A deleted trip stays in the table; no query of the module returns it.
         builder.HasQueryFilter(t => t.DeletedAt == null);
 
-        // Optimistic concurrency: every act that updates a trip (start, end, delete) increments the version.
+        // Optimistic concurrency: every act that updates a trip (start, end, delete, accept an issue) increments the version.
         // No screen edits a trip, so the client never sends a version: the token is the one the handler loaded,
         // and a handler that loses a race reads the trip again.
         builder.Property(t => t.Version)

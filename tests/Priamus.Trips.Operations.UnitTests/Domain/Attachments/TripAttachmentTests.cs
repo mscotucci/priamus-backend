@@ -52,10 +52,13 @@ public sealed class TripAttachmentTests
         AddedAt,
         User);
 
+    private static readonly IReadOnlySet<TripDocument> NothingAttached = new HashSet<TripDocument>();
+    private static readonly IReadOnlySet<TripDocument> DeliveryNoteAttached = new HashSet<TripDocument> { TripDocument.DeliveryNote };
+
     [Fact]
     public void WindowAllows_ATripInProgress_IsTrue()
     {
-        TripAttachment.WindowAllows(InProgress(Today), Today).ShouldBeTrue();
+        TripAttachment.WindowAllows(InProgress(Today), Today, NothingAttached).ShouldBeTrue();
     }
 
     [Theory]
@@ -63,17 +66,40 @@ public sealed class TripAttachmentTests
     [InlineData(6, true)]
     [InlineData(7, false)]
     [InlineData(30, false)]
-    public void WindowAllows_AnEndedTrip_IsTrueUpToSixDaysAfterItsDay(int daysAgo, bool expected)
+    public void WindowAllows_AnEndedTripWithItsDocumentsAttached_IsTrueUpToSixDaysAfterItsDay(int daysAgo, bool expected)
     {
         var trip = EndedOn(Today.AddDays(-daysAgo));
 
-        TripAttachment.WindowAllows(trip, Today).ShouldBe(expected);
+        TripAttachment.WindowAllows(trip, Today, DeliveryNoteAttached).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(7)]
+    [InlineData(30)]
+    public void WindowAllows_AnEndedTripMissingARequiredDocument_IsTrueWhateverItsDay(int daysAgo)
+    {
+        var trip = EndedOn(Today.AddDays(-daysAgo));
+
+        TripAttachment.WindowAllows(trip, Today, NothingAttached).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(30, false)]
+    public void WindowAllows_AnEndedTripWhoseMissingDocumentsWereAccepted_IsTrueOnlyWithinTheSevenDays(
+        int daysAgo, bool expected)
+    {
+        var trip = EndedOn(Today.AddDays(-daysAgo));
+        trip.AcceptIssue("Not coming.", AddedAt, User, NothingAttached).IsSuccess.ShouldBeTrue();
+
+        TripAttachment.WindowAllows(trip, Today, NothingAttached).ShouldBe(expected);
     }
 
     [Fact]
     public void WindowAllows_APlannedTrip_IsFalse()
     {
-        TripAttachment.WindowAllows(Planned(), Today).ShouldBeFalse();
+        TripAttachment.WindowAllows(Planned(), Today, NothingAttached).ShouldBeFalse();
     }
 
     [Fact]
@@ -82,7 +108,7 @@ public sealed class TripAttachmentTests
         var trip = InProgress(Today);
         trip.Delete(AddedAt, User).IsSuccess.ShouldBeTrue();
 
-        TripAttachment.WindowAllows(trip, Today).ShouldBeFalse();
+        TripAttachment.WindowAllows(trip, Today, NothingAttached).ShouldBeFalse();
     }
 
     [Fact]

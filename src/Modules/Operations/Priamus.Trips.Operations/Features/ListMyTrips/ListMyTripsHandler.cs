@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Priamus.Trips.Operations.Domain.Attachments;
+using Priamus.Trips.Operations.Domain.Issues;
 using Priamus.Trips.Operations.Domain.Trips;
 using Priamus.Trips.Operations.Persistence;
 using Priamus.Trips.Registry.Contracts;
@@ -10,7 +11,8 @@ using Priamus.Trips.SharedKernel.Time;
 namespace Priamus.Trips.Operations.Features.ListMyTrips;
 
 /// <summary>
-/// Handles <c>GET /api/operations/driver/my-trips</c>: the driver's own ended trips of the last seven days.
+/// Handles <c>GET /api/operations/driver/my-trips</c>: the driver's own ended trips of the last seven days,
+/// and the older ones that are still open issues.
 /// </summary>
 internal sealed class ListMyTripsHandler
 {
@@ -34,7 +36,9 @@ internal sealed class ListMyTripsHandler
     /// <summary>
     /// Reads the session driver's ended trips whose day is today or one of the 6 days before (Italian day),
     /// the newest first by day then by start time (the one numbered last when both match), named by one
-    /// registry read, each with the number of its required documents that have no attachment.
+    /// registry read, each with the number of its required documents that have no attachment. It also reads the
+    /// driver's ended trips before those seven days that are open issues, the oldest first (by day, then by
+    /// number), each with the same number.
     /// </summary>
     public async Task<Result<MyTripsResponse>> HandleAsync(CancellationToken cancellationToken)
     {
@@ -52,26 +56,27 @@ internal sealed class ListMyTripsHandler
             .ThenByDescending(t => t.Number)
             .ToListAsync(cancellationToken);
 
+        var older = await _db.Trips.AsNoTracking()
+            .Where(t => t.DriverId == driverId && t.Day < from)
+            .WhereOpenIssue(_db)
+            .OrderBy(t => t.Day)
+            .ThenBy(t => t.Number)
+            .ToListAsync(cancellationToken);
+
+        var listed = trips.Concat(older).ToList();
         var names = await _registry.DescribeAsync(
-            [.. trips.SelectMany(t => new[] { t.LeadingVehicleId, t.TrailerId }.OfType<Guid>()).Distinct()],
-            [.. trips.Select(t => t.CustomerId).Distinct()],
-            [.. trips.SelectMany(t => new[] { t.PickupLocationId, t.DeliveryLocationId }.OfType<Guid>()).Distinct()],
+            [.. listed.SelectMany(t => new[] { t.LeadingVehicleId, t.TrailerId }.OfType<Guid>()).Distinct()],
+            [.. listed.Select(t => t.CustomerId).Distinct()],
+            [.. listed.SelectMany(t => new[] { t.PickupLocationId, t.DeliveryLocationId }.OfType<Guid>()).Distinct()],
             cancellationToken);
 
         // One read for the files of all the listed trips.
-        var tripIds = trips.Select(t => t.Id).ToList();
-        var attached = (await _db.TripAttachments.AsNoTracking()
-            .Where(a => tripIds.Contains(a.TripId))
-            .Select(a => new { a.TripId, a.Document })
-            .Distinct()
-            .ToListAsync(cancellationToken))
-            .Select(a => (a.TripId, a.Document))
-            .ToHashSet();
+        var attached = await _db.AttachedDocumentsAsync([.. listed.Select(t => t.Id)], cancellationToken);
 
-        return new MyTripsResponse(
-            today,
-            [.. trips.Select(t => new MyTripDto(
-                t.ToDto(names),
-                TripDocumentLayout.Required(t.RequiredDocuments).Count(d => !attached.Contains((t.Id, d)))))]);
+        MyTripDto ToMyTrip(Trip trip) => new(
+            trip.ToDto(names),
+            TripIssue.MissingDocuments(trip, attached.GetValueOrDefault(trip.Id) ?? new HashSet<TripDocument>()).Count);
+
+        return new MyTripsResponse(today, [.. trips.Select(ToMyTrip)], [.. older.Select(ToMyTrip)]);
     }
 }

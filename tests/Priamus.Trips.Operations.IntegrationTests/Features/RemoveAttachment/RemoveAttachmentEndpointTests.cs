@@ -109,6 +109,62 @@ public sealed class RemoveAttachmentEndpointTests : AttachmentEndpointTestBase
         await again.ShouldBeProblemAsync(HttpStatusCode.NotFound, AttachmentErrors.NotFound, Ct);
     }
 
+    [Fact]
+    public async Task Remove_FromAnOldEndedTripMissingARequiredDocument_Returns204AndMarksItRemoved()
+    {
+        // Arrange: ended 30 days ago, the DDT is required and missing, a waste form is attached.
+        var tripId = await SeedEndedAsync(daysAgo: 30, required: ["DeliveryNote"]);
+        var attachmentId = await AttachAsync(tripId, TripDocument.WasteForm);
+        await using var factory = CreateFactory();
+
+        // Act
+        var response = await DriverClient(factory).DeleteAsync(UrlOf(tripId.Value, attachmentId), Ct);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await AttachmentsAsync()).ShouldHaveSingleItem().RemovedAt.ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData("complete")]
+    [InlineData("accepted")]
+    [InlineData("anotherDriver")]
+    public async Task Remove_FromAnOldEndedTripThatIsNotAnOpenIssueOfTheDriver_Returns404AndKeepsTheAttachment(string which)
+    {
+        // Arrange
+        var tripId = which switch
+        {
+            "complete" => await SeedEndedAsync(daysAgo: 30, required: ["DeliveryNote"]),
+            "accepted" => await SeedEndedAsync(daysAgo: 30, required: ["DeliveryNote"], accepted: true),
+            _ => await SeedEndedAsync(daysAgo: 30, required: ["DeliveryNote"], driverId: Guid.NewGuid()),
+        };
+        var attachmentId = await AttachAsync(tripId, which == "complete" ? TripDocument.DeliveryNote : TripDocument.WasteForm);
+        await using var factory = CreateFactory();
+
+        // Act
+        var response = await DriverClient(factory).DeleteAsync(UrlOf(tripId.Value, attachmentId), Ct);
+
+        // Assert
+        await response.ShouldBeProblemAsync(HttpStatusCode.NotFound, AttachmentErrors.NotFound, Ct);
+        (await AttachmentsAsync()).ShouldHaveSingleItem().RemovedAt.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Remove_FromARecentTripWhoseMissingDocumentsWereAccepted_Returns204()
+    {
+        // Arrange
+        var tripId = await SeedEndedAsync(daysAgo: 3, required: ["DeliveryNote"], accepted: true);
+        var attachmentId = await AttachAsync(tripId, TripDocument.WasteForm);
+        await using var factory = CreateFactory();
+
+        // Act
+        var response = await DriverClient(factory).DeleteAsync(UrlOf(tripId.Value, attachmentId), Ct);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await AttachmentsAsync()).ShouldHaveSingleItem().RemovedAt.ShouldNotBeNull();
+    }
+
     [Theory]
     [InlineData("planned")]
     [InlineData("endedSevenDaysAgo")]

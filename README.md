@@ -38,7 +38,7 @@ docker compose up -d
 dotnet run --project src/Priamus.Trips.Host   # http://localhost:5210, OpenAPI at /openapi/v1.json
 ```
 
-The whole application uses one database (`priamus_trips`) behind one connection string, `ConnectionStrings:Database`; the local value lives in `src/Priamus.Trips.Host/appsettings.Development.json` (localhost credentials only). In Development the host applies pending migrations at startup. On a database that has never been migrated the first start logs one `ERR` line, `Failed executing DbCommand … FROM identity.__ef_migrations_history`: EF Core reads the migrations history before creating it, and the migration then runs normally. It is harmless and does not appear again.
+The whole application uses one database (`priamus_trips`) behind one connection string, `ConnectionStrings:Database`; the local value lives in `src/Priamus.Trips.Host/appsettings.Development.json` (development credentials only). It names `127.0.0.1`, the only address Docker Compose publishes, not `localhost`: on Windows `localhost` can resolve to `::1` first, and the refused connect costs about 2 seconds on every new connection. In Development the host applies pending migrations at startup. On a database that has never been migrated the first start logs one `ERR` line, `Failed executing DbCommand … FROM identity.__ef_migrations_history`: EF Core reads the migrations history before creating it, and the migration then runs normally. It is harmless and does not appear again.
 
 ### Trip attachments
 
@@ -70,6 +70,19 @@ dotnet build Priamus.Trips.slnx
 dotnet test --project tests/Priamus.Trips.Identity.UnitTests
 dotnet test --project tests/Priamus.Trips.Identity.IntegrationTests   # starts a PostgreSQL container
 ```
+
+### Migrations
+
+Each module (Identity, Registry, Operations) has its own migrations, in `src/Modules/<Module>/Priamus.Trips.<Module>/Persistence/Migrations`. How to create one (naming, command, rules) is in [`docs/appendices/persistence.md`](docs/appendices/persistence.md#migrations).
+
+To apply the pending migrations of every module to the local database (`docker compose up -d` first), run either of these from the repository root:
+
+```bash
+dotnet run --project src/Priamus.Trips.Host                 # in Development the host applies them at startup, then serves
+dotnet run --project src/Priamus.Trips.Host -- --migrate    # applies them and exits without serving
+```
+
+Both use the connection string in `appsettings.Development.json`. Production is migrated by hand with `--migrate` and its own connection string, never from a pipeline: see [`docs/deployment.md`](docs/deployment.md#migrations).
 
 ## Documentation
 

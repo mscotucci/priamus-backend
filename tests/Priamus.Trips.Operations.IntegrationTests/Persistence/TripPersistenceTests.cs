@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Priamus.Trips.Operations.Domain.Attachments;
 using Priamus.Trips.Operations.Domain.Trips;
 using Priamus.Trips.Operations.IntegrationTests.Infrastructure;
 using Priamus.Trips.Operations.IntegrationTests.TestData;
@@ -358,5 +359,59 @@ public sealed class TripPersistenceTests : OperationsIntegrationTestBase
         // Assert
         exception.SqlState.ShouldBe(PostgresErrorCodes.CheckViolation);
         exception.ConstraintName.ShouldBe("chk_trips_deleted");
+    }
+
+    [Fact]
+    public async Task EndedTrip_WithAnAcceptance_ReadBack_KeepsWhoWhenAndTheReason()
+    {
+        // Arrange
+        var trip = NewEndedTrip();
+        var acceptedAt = new DateTime(2026, 11, 30, 10, 12, 0, DateTimeKind.Utc);
+        var acceptedBy = new UserId(Guid.NewGuid());
+        trip.AcceptIssue("Il DDT arriva per email", acceptedAt, acceptedBy, new HashSet<TripDocument>())
+            .IsSuccess.ShouldBeTrue();
+
+        // Act
+        var read = await SaveAndReadBackAsync(trip);
+
+        // Assert
+        read.IssueAcceptedAt.ShouldBe(acceptedAt);
+        read.IssueAcceptedBy.ShouldBe(acceptedBy);
+        read.IssueAcceptanceReason.ShouldBe("Il DDT arriva per email");
+        read.Version.ShouldBe(trip.Version);
+    }
+
+    [Fact]
+    public async Task EndedTrip_WithNoAcceptance_ReadBack_HasNoneOfTheThree()
+    {
+        var read = await SaveAndReadBackAsync(NewEndedTrip());
+
+        read.IssueAcceptedAt.ShouldBeNull();
+        read.IssueAcceptedBy.ShouldBeNull();
+        read.IssueAcceptanceReason.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("issue_accepted_at = now()")]
+    [InlineData("issue_accepted_by = gen_random_uuid()")]
+    [InlineData("issue_acceptance_reason = 'x'")]
+    [InlineData("issue_accepted_at = now(), issue_accepted_by = gen_random_uuid()")]
+    public async Task PartialAcceptance_IsRefusedByTheDatabase(string assignments)
+    {
+        // Arrange
+        var trip = NewEndedTrip();
+        await SaveAsync(trip);
+
+        // Act
+        await using var db = NewContext();
+#pragma warning disable EF1002 // the assignments are constants of this test
+        var exception = await Should.ThrowAsync<PostgresException>(() => db.Database.ExecuteSqlRawAsync(
+            $"UPDATE operations.trips SET {assignments} WHERE id = '{trip.Id.Value}'",
+            Ct));
+#pragma warning restore EF1002
+
+        // Assert
+        exception.SqlState.ShouldBe(PostgresErrorCodes.CheckViolation);
+        exception.ConstraintName.ShouldBe("chk_trips_issue_accepted");
     }
 }

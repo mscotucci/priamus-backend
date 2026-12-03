@@ -1,3 +1,4 @@
+using Priamus.Trips.Operations.Domain.Attachments;
 using Priamus.Trips.Operations.Domain.Trips;
 using Priamus.Trips.Operations.Features.ListTripCustomers;
 using Priamus.Trips.Operations.Features.ListTripLocations;
@@ -8,10 +9,14 @@ namespace Priamus.Trips.Operations.Features.ListBackOfficeTrips;
 
 /// <summary>One page of trips of a view and, for the ended view, the figures of the whole selection.</summary>
 /// <param name="Trips">The page.</param>
-/// <param name="Figures">Trips, customers and amount of the whole selection; <c>null</c> outside the ended view.</param>
+/// <param name="Figures">
+/// Trips, customers and amount of the whole selection; <c>null</c> outside the ended view and for the issues.
+/// </param>
+/// <param name="OpenIssues">How many open issues there are, whatever the view, period, filter or search.</param>
 public sealed record BackOfficeTripListResponse(
     PagedResponse<BackOfficeTripListItemDto> Trips,
-    BackOfficeTripFigures? Figures);
+    BackOfficeTripFigures? Figures,
+    int OpenIssues);
 
 /// <summary>What the ended view adds up, over every trip of the selection and not only the page.</summary>
 /// <param name="Trips">How many trips the selection has.</param>
@@ -45,6 +50,7 @@ public sealed record BackOfficeDriverDto(Guid Id, string FirstName, string LastN
 /// <param name="UnitPrice">The unit price the trip was priced with; <c>null</c> until it is ended.</param>
 /// <param name="Total">The amount of the trip; <c>null</c> until it is ended.</param>
 /// <param name="NightPriceApplied">Whether the night price was applied; <c>null</c> until the trip is ended.</param>
+/// <param name="MissingDocuments">The required documents with no attachment; empty unless the trip is an open issue.</param>
 public sealed record BackOfficeTripListItemDto(
     Guid Id,
     TripState State,
@@ -64,4 +70,5 @@ public sealed record BackOfficeTripListItemDto(
     int? Quantity,
     decimal? UnitPrice,
     decimal? Total,
-    bool? NightPriceApplied);
+    bool? NightPriceApplied,
+    IReadOnlyList<TripDocument> MissingDocuments);

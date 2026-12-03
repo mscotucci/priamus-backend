@@ -46,12 +46,22 @@ public sealed class GetTripDocumentsEndpointTests : AttachmentEndpointTestBase
             TripId.New(), DriverId, _customer.Id, _tractor.Id, null, null, null, day ?? Today,
             new TimeOnly(9, 0), NowUtc, FakeCurrentUser.ActorId));
 
-    private Task<TripId> SeedTripEndedAsync(int daysAgo, string[] savedRequiredDocuments) =>
-        SaveAsync(TripSeeder.Build(
-            TripId.New(), DriverId, _customer.Id, _tractor.Id, null, null, null, Today.AddDays(-daysAgo),
+    private Task<TripId> SeedTripEndedAsync(
+        int daysAgo, string[] savedRequiredDocuments, bool accepted = false, Guid? driverId = null)
+    {
+        var trip = TripSeeder.Build(
+            TripId.New(), driverId ?? DriverId, _customer.Id, _tractor.Id, null, null, null, Today.AddDays(-daysAgo),
             new TimeOnly(8, 30), new TimeOnly(10, 0), null, null,
             TripSeeder.Priced(Priamus.Trips.Registry.Contracts.TripMeasureKind.StartAndEnd, 100m) with { RequiredDocuments = savedRequiredDocuments },
-            number: 7, NowUtc, FakeCurrentUser.ActorId));
+            number: 7, NowUtc, FakeCurrentUser.ActorId);
+        if (accepted)
+        {
+            trip.AcceptIssue("Not coming.", NowUtc, FakeCurrentUser.ActorId, new HashSet<TripDocument>())
+                .IsSuccess.ShouldBeTrue();
+        }
+
+        return SaveAsync(trip);
+    }
 
     private static async Task<List<JsonElement>> DocumentsOfAsync(HttpResponseMessage response)
     {
@@ -209,6 +219,81 @@ public sealed class GetTripDocumentsEndpointTests : AttachmentEndpointTestBase
 
         // Assert
         await response.ShouldBeProblemAsync(HttpStatusCode.NotFound, AttachmentErrors.NotFound, Ct);
+    }
+
+    [Fact]
+    public async Task Get_AnOldEndedTripMissingARequiredDocument_Returns200WithItsDocuments()
+    {
+        // Arrange
+        var tripId = await SeedTripEndedAsync(daysAgo: 30, ["DeliveryNote", "WasteForm"]);
+        await AttachAsync(tripId, TripDocument.WasteForm);
+        await using var factory = CreateDocumentsFactory();
+
+        // Act
+        var documents = await DocumentsOfAsync(await DriverClient(factory).GetAsync(DocumentsUrl(tripId.Value), Ct));
+
+        // Assert
+        NamesOf(documents).ShouldBe(["DeliveryNote", "WasteForm", "DeliverySlip"]);
+        documents.Select(d => d.GetProperty("attachments").GetArrayLength()).ShouldBe([0, 1, 0]);
+    }
+
+    [Theory]
+    [InlineData("complete")]
+    [InlineData("accepted")]
+    [InlineData("anotherDriver")]
+    public async Task Get_AnOldEndedTripThatIsNotAnOpenIssueOfTheDriver_Returns404AsAnUnknownOne(string which)
+    {
+        // Arrange
+        var tripId = which switch
+        {
+            "accepted" => await SeedTripEndedAsync(daysAgo: 30, ["DeliveryNote"], accepted: true),
+            "anotherDriver" => await SeedTripEndedAsync(daysAgo: 30, ["DeliveryNote"], driverId: Guid.NewGuid()),
+            _ => await SeedTripEndedAsync(daysAgo: 30, ["DeliveryNote"]),
+        };
+        if (which == "complete")
+        {
+            await AttachAsync(tripId, TripDocument.DeliveryNote);
+        }
+
+        await using var factory = CreateDocumentsFactory();
+
+        // Act
+        var response = await DriverClient(factory).GetAsync(DocumentsUrl(tripId.Value), Ct);
+
+        // Assert
+        await response.ShouldBeProblemAsync(HttpStatusCode.NotFound, AttachmentErrors.NotFound, Ct);
+    }
+
+    [Fact]
+    public async Task Get_AnOldTripOnceItsLastMissingDocumentIsAttached_ReturnsFrom200To404()
+    {
+        // Arrange
+        var tripId = await SeedTripEndedAsync(daysAgo: 30, ["DeliveryNote"]);
+        await using var factory = CreateDocumentsFactory();
+        var driver = DriverClient(factory);
+
+        // Act
+        var before = await driver.GetAsync(DocumentsUrl(tripId.Value), Ct);
+        await AttachAsync(tripId, TripDocument.DeliveryNote);
+        var after = await driver.GetAsync(DocumentsUrl(tripId.Value), Ct);
+
+        // Assert
+        before.StatusCode.ShouldBe(HttpStatusCode.OK);
+        await after.ShouldBeProblemAsync(HttpStatusCode.NotFound, AttachmentErrors.NotFound, Ct);
+    }
+
+    [Fact]
+    public async Task Get_ARecentTripWhoseMissingDocumentsWereAccepted_Returns200()
+    {
+        // Arrange
+        var tripId = await SeedTripEndedAsync(daysAgo: 3, ["DeliveryNote"], accepted: true);
+        await using var factory = CreateDocumentsFactory();
+
+        // Act
+        var response = await DriverClient(factory).GetAsync(DocumentsUrl(tripId.Value), Ct);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     [Fact]

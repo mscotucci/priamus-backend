@@ -123,12 +123,41 @@ public abstract class AttachmentEndpointTestBase : OperationsIntegrationTestBase
         SaveAsync(TripSeeder.BuildPlanned(
             TripId.New(), DriverId, Guid.NewGuid(), Guid.NewGuid(), null, null, null, NowUtc, FakeCurrentUser.ActorId));
 
-    /// <summary>Saves a trip of the driver that ended <paramref name="daysAgo"/> days before today.</summary>
-    protected Task<TripId> SeedEndedAsync(int daysAgo) =>
-        SaveAsync(TripSeeder.Build(
-            TripId.New(), DriverId, Guid.NewGuid(), Guid.NewGuid(), null, null, null, Today.AddDays(-daysAgo),
+    /// <summary>
+    /// Saves a trip of <paramref name="driverId"/> (the default driver when not given) that ended
+    /// <paramref name="daysAgo"/> days before today, whose contract required <paramref name="required"/> (nothing
+    /// when not given); with <paramref name="accepted"/> the back office has accepted what it misses.
+    /// </summary>
+    protected Task<TripId> SeedEndedAsync(
+        int daysAgo, string[]? required = null, bool accepted = false, Guid? driverId = null)
+    {
+        var trip = TripSeeder.Build(
+            TripId.New(), driverId ?? DriverId, Guid.NewGuid(), Guid.NewGuid(), null, null, null, Today.AddDays(-daysAgo),
             new TimeOnly(8, 30), new TimeOnly(10, 0), null, null,
-            TripSeeder.Priced(Priamus.Trips.Registry.Contracts.TripMeasureKind.StartAndEnd, 100m), number: 7, NowUtc, FakeCurrentUser.ActorId));
+            TripSeeder.Priced(Priamus.Trips.Registry.Contracts.TripMeasureKind.StartAndEnd, 100m) with
+            {
+                RequiredDocuments = required ?? [],
+            },
+            number: 7, NowUtc, FakeCurrentUser.ActorId);
+        if (accepted)
+        {
+            trip.AcceptIssue("Not coming.", NowUtc, FakeCurrentUser.ActorId, new HashSet<TripDocument>())
+                .IsSuccess.ShouldBeTrue();
+        }
+
+        return SaveAsync(trip);
+    }
+
+    /// <summary>Keeps an attachment of <paramref name="document"/> on the trip, as if the driver had added it.</summary>
+    protected async Task<Guid> AttachAsync(TripId tripId, TripDocument document)
+    {
+        var id = Guid.NewGuid();
+        await using var db = NewContext();
+        db.TripAttachments.Add(TripAttachment.Add(
+            new TripAttachmentId(id), tripId, document, AttachmentFileKind.Jpeg, 10, NowUtc, FakeCurrentUser.ActorId));
+        await db.SaveChangesAsync(Ct);
+        return id;
+    }
 
     /// <summary>Saves a trip in progress of the driver and marks it deleted.</summary>
     protected async Task<TripId> SeedDeletedAsync()

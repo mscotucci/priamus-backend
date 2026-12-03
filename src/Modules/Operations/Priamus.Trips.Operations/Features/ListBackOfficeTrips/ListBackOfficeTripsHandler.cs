@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Priamus.Trips.Operations.Domain.Attachments;
+using Priamus.Trips.Operations.Domain.Issues;
 using Priamus.Trips.Operations.Domain.Trips;
 using Priamus.Trips.Operations.Persistence;
 using Priamus.Trips.Registry.Contracts;
@@ -10,8 +12,8 @@ namespace Priamus.Trips.Operations.Features.ListBackOfficeTrips;
 
 /// <summary>
 /// Handles <c>GET /api/operations/backoffice/trips</c>: the trips of one view (ended, in progress or
-/// planned), filtered and searched, in a fixed order per view, with the figures of the whole selection for
-/// the ended view.
+/// planned) or the open issues alone, filtered and searched, in a fixed order per view, with the figures of
+/// the whole selection for the ended view and the count of every open issue with every page.
 /// </summary>
 internal sealed class ListBackOfficeTripsHandler
 {
@@ -30,7 +32,9 @@ internal sealed class ListBackOfficeTripsHandler
     /// Reads one page of the requested view. A planned trip that has expired and a deleted trip are never
     /// listed nor counted. The search asks the registry once, only for a non-empty text. The ended view
     /// orders by day (default) or total, newest or largest first unless ascending is asked; in progress
-    /// trips come newest first and planned trips oldest added first; every order ends on the id.
+    /// trips come newest first and planned trips oldest added first; every order ends on the id. The issues
+    /// come by day, oldest first, then by number, with no figures. Each item says which documents it misses,
+    /// from one read of the attachments of the page.
     /// </summary>
     public async Task<Result<BackOfficeTripListResponse>> HandleAsync(
         ListBackOfficeTripsRequest request,
@@ -47,7 +51,7 @@ internal sealed class ListBackOfficeTripsHandler
         var totalCount = await query.CountAsync(cancellationToken);
 
         BackOfficeTripFigures? figures = null;
-        if (view == TripState.Ended)
+        if (view == TripState.Ended && request.Issues != true)
         {
             var customers = await query.Select(t => t.CustomerId).Distinct().CountAsync(cancellationToken);
             var amount = await query.SumAsync(t => (decimal?)t.Pricing!.Total, cancellationToken) ?? 0m;
@@ -67,13 +71,17 @@ internal sealed class ListBackOfficeTripsHandler
         var drivers = await _registry.DescribeDriversAsync(
             [.. trips.Select(t => t.DriverId).Distinct()], cancellationToken);
 
+        var attached = await _db.AttachedDocumentsAsync([.. trips.Select(t => t.Id)], cancellationToken);
+        var openIssues = await _db.Trips.AsNoTracking().WhereOpenIssue(_db).CountAsync(cancellationToken);
+
         var today = _clock.TodayInItaly();
-        var items = trips.Select(t => ToItem(t, names, drivers, today)).ToList();
+        var items = trips.Select(t => ToItem(t, names, drivers, today, attached)).ToList();
 
         return new BackOfficeTripListResponse(
             new PagedResponse<BackOfficeTripListItemDto>(
                 items, totalCount, request.EffectivePage, request.EffectivePageSize),
-            figures);
+            figures,
+            openIssues);
     }
 
     /// <summary>The selection of the request: the single place that decides which trips a view holds.</summary>
@@ -82,7 +90,11 @@ internal sealed class ListBackOfficeTripsHandler
     {
         var query = _db.Trips.AsNoTracking();
 
-        if (view == TripState.Planned)
+        if (request.Issues == true)
+        {
+            query = query.WhereOpenIssue(_db);
+        }
+        else if (view == TripState.Planned)
         {
             var oldestNotExpired = Trip.OldestAddedOnNotExpired(_clock.TodayInItaly());
             query = query.Where(t => t.Start == null && t.AddedOn >= oldestNotExpired);
@@ -150,6 +162,11 @@ internal sealed class ListBackOfficeTripsHandler
     private static IOrderedQueryable<Trip> Order(
         IQueryable<Trip> query, ListBackOfficeTripsRequest request, TripState view)
     {
+        if (request.Issues == true)
+        {
+            return query.OrderBy(t => t.Day).ThenBy(t => t.Number).ThenBy(t => t.Id);
+        }
+
         if (view == TripState.Planned)
         {
             return query.OrderBy(t => t.AddedAt).ThenBy(t => t.Id);
@@ -177,8 +194,13 @@ internal sealed class ListBackOfficeTripsHandler
     }
 
     private static BackOfficeTripListItemDto ToItem(
-        Trip trip, TripNames names, IReadOnlyList<TripDriverName> drivers, DateOnly today)
+        Trip trip,
+        TripNames names,
+        IReadOnlyList<TripDriverName> drivers,
+        DateOnly today,
+        IReadOnlyDictionary<TripId, IReadOnlySet<TripDocument>> attached)
     {
+        var attachedToTrip = attached.GetValueOrDefault(trip.Id) ?? new HashSet<TripDocument>();
         var parts = BackOfficeTripParts.Of(trip, names, drivers);
         var pricing = trip.Pricing;
 
@@ -201,6 +223,7 @@ internal sealed class ListBackOfficeTripsHandler
             pricing?.Quantity,
             pricing?.UnitPrice,
             pricing?.Total,
-            pricing is null ? null : pricing.IsNight && pricing.NightSurcharge);
+            pricing is null ? null : pricing.IsNight && pricing.NightSurcharge,
+            TripIssue.IsOpen(trip, attachedToTrip) ? TripIssue.MissingDocuments(trip, attachedToTrip) : []);
     }
 }

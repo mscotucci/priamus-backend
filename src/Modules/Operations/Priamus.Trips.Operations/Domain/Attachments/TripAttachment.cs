@@ -1,3 +1,4 @@
+using Priamus.Trips.Operations.Domain.Issues;
 using Priamus.Trips.Operations.Domain.Trips;
 using Priamus.Trips.SharedKernel.Domain;
 using Priamus.Trips.SharedKernel.Security;
@@ -64,13 +65,16 @@ public sealed class TripAttachment : AggregateRoot
     /// <summary>
     /// Tells whether a driver can add, see and remove attachments of <paramref name="trip"/> on
     /// <paramref name="today"/>: a trip in progress, or ended on one of the last seven days (the trips of
-    /// the driver's recent list). A planned, deleted or expired trip allows none.
+    /// the driver's recent list), or ended and an open issue whatever its day. A planned or deleted trip, and
+    /// an older ended trip that is not an open issue, allow none.
     /// </summary>
     /// <param name="trip">The trip the attachment belongs to.</param>
     /// <param name="today">Today in Italy.</param>
-    public static bool WindowAllows(Trip trip, DateOnly today)
+    /// <param name="attached">The documents of the trip that have an attachment not removed.</param>
+    public static bool WindowAllows(Trip trip, DateOnly today, IReadOnlySet<TripDocument> attached)
     {
         ArgumentNullException.ThrowIfNull(trip);
+        ArgumentNullException.ThrowIfNull(attached);
 
         if (trip.DeletedAt is not null)
         {
@@ -80,7 +84,8 @@ public sealed class TripAttachment : AggregateRoot
         return trip.State switch
         {
             TripState.InProgress => true,
-            TripState.Ended => trip.Day!.Value >= Trip.FirstDayOfLastSevenDays(today),
+            TripState.Ended => trip.Day!.Value >= Trip.FirstDayOfLastSevenDays(today)
+                || TripIssue.IsOpen(trip, attached),
             _ => false,
         };
     }

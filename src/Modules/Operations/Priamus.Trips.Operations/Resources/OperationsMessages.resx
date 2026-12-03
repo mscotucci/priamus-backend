@@ -96,4 +96,10 @@
   <data name="Operations.Attachment.TooMany" xml:space="preserve">
     <value>Hai raggiunto il massimo di {0} file per questo viaggio.</value>
   </data>
+  <data name="Operations.Issue.AlreadyAccepted" xml:space="preserve">
+    <value>I documenti mancanti sono già stati accettati.</value>
+  </data>
+  <data name="Operations.Issue.NothingMissing" xml:space="preserve">
+    <value>Il viaggio non ha più documenti mancanti.</value>
+  </data>
 </root>

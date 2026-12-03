@@ -27,6 +27,8 @@ namespace Priamus.Trips.Operations.Features.GetBackOfficeTrip;
 /// <param name="MeasureKind">How the trip was measured; <c>null</c> until it is ended.</param>
 /// <param name="Documents">DDT, bolla and formulario rifiuti: the required ones first, then the others, each group in this order; empty while the trip is planned.</param>
 /// <param name="Calculation">The calculation the trip was saved with; <c>null</c> until it is ended.</param>
+/// <param name="MissingDocuments">The required documents with no attachment, in the order of <see cref="TripDocument"/>; empty unless the trip is an open issue.</param>
+/// <param name="IssueAcceptance">Who accepted the missing documents, when and why; <c>null</c> when they were not accepted.</param>
 public sealed record GetBackOfficeTripResponse(
     Guid Id,
     TripState State,
@@ -46,7 +48,15 @@ public sealed record GetBackOfficeTripResponse(
     TripVehicleDto? Trailer,
     TripMeasureKind? MeasureKind,
     IReadOnlyList<BackOfficeTripDocumentDto> Documents,
-    BackOfficeTripCalculationDto? Calculation);
+    BackOfficeTripCalculationDto? Calculation,
+    IReadOnlyList<TripDocument> MissingDocuments,
+    BackOfficeIssueAcceptanceDto? IssueAcceptance);
+
+/// <summary>The acceptance of the documents a trip misses, as the back office reads it.</summary>
+/// <param name="AcceptedAt">When they were accepted (UTC).</param>
+/// <param name="AcceptedBy">The user name of who accepted them; empty when Identity no longer knows the user.</param>
+/// <param name="Reason">Why they were accepted.</param>
+public sealed record BackOfficeIssueAcceptanceDto(DateTime AcceptedAt, string AcceptedBy, string Reason);
 
 /// <summary>One document of a trip, as the back office reads it.</summary>
 /// <param name="Document">Which document.</param>

@@ -1,3 +1,5 @@
+using Priamus.Trips.Operations.Domain.Attachments;
+using Priamus.Trips.Operations.Domain.Issues;
 using Priamus.Trips.SharedKernel.Domain;
 using Priamus.Trips.SharedKernel.Results;
 using Priamus.Trips.SharedKernel.Security;
@@ -15,6 +17,9 @@ public sealed class Trip : AggregateRoot
 {
     /// <summary>How many days after the day it was added a planned trip is still kept.</summary>
     public const int ExpiryDays = 7;
+
+    /// <summary>The most characters the reason of an acceptance of missing documents holds.</summary>
+    public const int MaximumIssueReasonLength = 200;
 
     /// <summary>The longest a trip lasts, in minutes: a day less one minute.</summary>
     public const int MaximumMinutes = 1439;
@@ -118,6 +123,15 @@ public sealed class Trip : AggregateRoot
 
     /// <summary>The user who deleted the trip; <c>null</c> when it was not deleted.</summary>
     public UserId? DeletedBy { get; private set; }
+
+    /// <summary>When the missing documents of the trip were accepted (UTC); <c>null</c> when they were not.</summary>
+    public DateTime? IssueAcceptedAt { get; private set; }
+
+    /// <summary>The user who accepted the missing documents; <c>null</c> when they were not accepted.</summary>
+    public UserId? IssueAcceptedBy { get; private set; }
+
+    /// <summary>Why the missing documents were accepted; <c>null</c> when they were not accepted.</summary>
+    public string? IssueAcceptanceReason { get; private set; }
 
     /// <summary>
     /// The state of the trip, read from its times alone: without a start it is planned, with a start and no
@@ -290,6 +304,41 @@ public sealed class Trip : AggregateRoot
 
         DeletedAt = at;
         DeletedBy = by;
+        IncrementVersion();
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Accepts the documents the ended trip misses, with who, when and why: one acceptance covers every
+    /// missing document and closes the issue for good. An ended trip never changes, and this is the one act
+    /// after its end; it touches none of the fields the trip saved when it was ended. Nothing undoes it or
+    /// changes its reason.
+    /// </summary>
+    /// <param name="reason">Why the documents are accepted; 1 to 200 characters once trimmed, a rule the handler checks before calling.</param>
+    /// <param name="at">When the documents are accepted (UTC).</param>
+    /// <param name="by">The user who accepts them.</param>
+    /// <param name="attached">The documents of the trip that have an attachment not removed.</param>
+    /// <returns>A failure when the missing documents were already accepted or the trip misses none.</returns>
+    public Result AcceptIssue(string reason, DateTime at, UserId by, IReadOnlySet<TripDocument> attached)
+    {
+        ArgumentNullException.ThrowIfNull(reason);
+        var trimmed = reason.Trim();
+        ArgumentOutOfRangeException.ThrowIfZero(trimmed.Length, nameof(reason));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(trimmed.Length, MaximumIssueReasonLength, nameof(reason));
+
+        if (IssueAcceptedAt is not null)
+        {
+            return IssueErrors.AlreadyAccepted;
+        }
+
+        if (TripIssue.MissingDocuments(this, attached).Count == 0)
+        {
+            return IssueErrors.NothingMissing;
+        }
+
+        IssueAcceptedAt = at;
+        IssueAcceptedBy = by;
+        IssueAcceptanceReason = trimmed;
         IncrementVersion();
         return Result.Success();
     }

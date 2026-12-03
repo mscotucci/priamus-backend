@@ -140,6 +140,18 @@ partial class OperationsDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamptz")
                     .HasColumnName("ended_at");
 
+                b.Property<string>("IssueAcceptanceReason")
+                    .HasColumnType("text")
+                    .HasColumnName("issue_acceptance_reason");
+
+                b.Property<DateTime?>("IssueAcceptedAt")
+                    .HasColumnType("timestamptz")
+                    .HasColumnName("issue_accepted_at");
+
+                b.Property<Guid?>("IssueAcceptedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("issue_accepted_by");
+
                 b.Property<int?>("Kilograms")
                     .HasColumnType("integer")
                     .HasColumnName("kilograms");
@@ -164,7 +176,7 @@ partial class OperationsDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("pickup_location_id");
 
-                b.Property<string[]>("RequiredDocuments")
+                b.PrimitiveCollection<string[]>("RequiredDocuments")
                     .IsRequired()
                     .HasColumnType("text[]")
                     .HasColumnName("required_documents");
@@ -293,6 +305,8 @@ partial class OperationsDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("chk_trips_deleted", "(deleted_at IS NULL) = (deleted_by IS NULL) AND (deleted_at IS NULL OR end_time IS NULL)");
 
                         t.HasCheckConstraint("chk_trips_ended", "(end_time IS NULL AND ended_at IS NULL AND number IS NULL AND contract_id IS NULL AND measure_kind IS NULL AND rate_source IS NULL AND total IS NULL) OR (start_time IS NOT NULL AND end_time IS NOT NULL AND ended_at IS NOT NULL AND number IS NOT NULL AND contract_id IS NOT NULL AND measure_kind IS NOT NULL AND rate_source IS NOT NULL AND total IS NOT NULL)");
+
+                        t.HasCheckConstraint("chk_trips_issue_accepted", "(issue_accepted_at IS NULL) = (issue_accepted_by IS NULL) AND (issue_accepted_at IS NULL) = (issue_acceptance_reason IS NULL)");
 
                         t.HasCheckConstraint("chk_trips_measure_kind", "measure_kind IN ('StartAndEnd', 'Weight', 'Distance', 'StartOnly')");
 

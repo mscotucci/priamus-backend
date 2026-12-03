@@ -273,7 +273,10 @@ public sealed class GetDriverHomeEndpointTests : OperationsIntegrationTestBase
             .ShouldBe(["customer", "pickup", "delivery", "vehicle", "trailer"], ignoreOrder: true);
         body.EnumerateObject().Select(p => p.Name)
             .ShouldBe(
-                ["firstName", "lastName", "inProgress", "planned", "repeatableTrips", "endedToday", "endedInLastSevenDays"],
+                [
+                    "firstName", "lastName", "inProgress", "planned", "repeatableTrips", "endedToday",
+                    "endedInLastSevenDays", "tripsMissingDocuments",
+                ],
                 ignoreOrder: true);
     }
 
@@ -589,6 +592,47 @@ public sealed class GetDriverHomeEndpointTests : OperationsIntegrationTestBase
         documents.Select(d => d.GetProperty("attachmentCount").GetInt32()).ShouldBe([2, 1, 0]);
         documents[0].EnumerateObject().Select(p => p.Name).ShouldBe(
             ["document", "required", "attachmentCount"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task Get_CountsTheOpenIssuesOfTheDriverOfAnyAgeAndNoAcceptedOne()
+    {
+        // Arrange: a recent and an old open trip, an old one that is complete, an old one accepted, an old one
+        // of another driver, and a recent one whose requirement is met by an attachment later removed (open again).
+        await SaveEndedAsync(2, ["DeliveryNote"]);
+        await SaveEndedAsync(30, ["DeliverySlip", "WasteForm"]);
+        var complete = await SaveEndedAsync(31, ["DeliveryNote"]);
+        await AttachAsync(complete.Id, TripDocument.DeliveryNote);
+        await SaveEndedAsync(32, ["DeliveryNote"], accepted: true);
+        await SaveEndedAsync(33, ["DeliveryNote"], driverId: Guid.NewGuid());
+        var removed = await SaveEndedAsync(1, ["WasteForm"]);
+        await AttachAsync(removed.Id, TripDocument.WasteForm, removed: true);
+        await SaveEndedAsync(3, ["DeliveryNote"], accepted: true);
+        await using var factory = CreateFactory();
+
+        // Act
+        var body = await ReadAsync(await DriverClient(factory).GetAsync(Url, Ct));
+
+        // Assert: the recent one, the old one (one trip, two missing documents) and the removed-attachment one.
+        body.GetProperty("tripsMissingDocuments").GetInt32().ShouldBe(3);
+    }
+
+    private async Task<Trip> SaveEndedAsync(
+        int daysAgo, string[] required, bool accepted = false, Guid? driverId = null)
+    {
+        var trip = TripSeeder.Build(
+            TripId.New(), driverId ?? _driverId, _alfa.Id, _tractor.Id, null, null, null, Today.AddDays(-daysAgo),
+            new TimeOnly(8, 0), new TimeOnly(10, 0), null, null,
+            TripSeeder.Priced(RegistryContracts.TripMeasureKind.StartAndEnd, 100m) with { RequiredDocuments = required },
+            number: 1000 + daysAgo, NowUtc, FakeCurrentUser.ActorId);
+        if (accepted)
+        {
+            trip.AcceptIssue("Not coming.", NowUtc, FakeCurrentUser.ActorId, new HashSet<TripDocument>())
+                .IsSuccess.ShouldBeTrue();
+        }
+
+        await SaveAsync(trip);
+        return trip;
     }
 
     private async Task AttachAsync(TripId tripId, TripDocument document, bool removed = false)

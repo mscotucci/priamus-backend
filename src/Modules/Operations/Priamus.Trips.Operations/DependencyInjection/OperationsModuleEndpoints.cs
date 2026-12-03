@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Routing;
+using Priamus.Trips.Operations.Features.AcceptIssue;
 using Priamus.Trips.Operations.Features.AddAttachment;
 using Priamus.Trips.Operations.Features.AddTrip;
 using Priamus.Trips.Operations.Features.CheckTripAnswers;
@@ -50,6 +51,7 @@ public static class OperationsModuleEndpoints
         app.MapListMyTrips();
         app.MapAddAttachment();
         app.MapRemoveAttachment();
+        app.MapAcceptIssue();
         return app;
     }
 }

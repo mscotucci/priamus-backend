@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Priamus.Trips.Identity.Contracts;
 using Priamus.Trips.Operations.Application.Services;
+using Priamus.Trips.Operations.Domain.Issues;
 using Priamus.Trips.Operations.Domain.Trips;
 using Priamus.Trips.Operations.Features.ListBackOfficeTrips;
 using Priamus.Trips.Operations.Persistence;
@@ -18,17 +20,21 @@ internal sealed class GetBackOfficeTripHandler
     private readonly OperationsDbContext _db;
     private readonly ITripRegistry _registry;
     private readonly IClock _clock;
+    private readonly IUserLookup _users;
 
-    public GetBackOfficeTripHandler(OperationsDbContext db, ITripRegistry registry, IClock clock)
+    public GetBackOfficeTripHandler(OperationsDbContext db, ITripRegistry registry, IClock clock, IUserLookup users)
     {
         _db = db;
         _registry = registry;
         _clock = clock;
+        _users = users;
     }
 
     /// <summary>
     /// A trip that is unknown, deleted or planned and expired is <see cref="TripErrors.NotFound"/>.
     /// Otherwise the trip as saved: the calculation is read from the trip, never recomputed from the contract.
+    /// An open issue lists the documents it misses; an accepted one carries who accepted it, named by user
+    /// name, when and why.
     /// </summary>
     public async Task<Result<GetBackOfficeTripResponse>> HandleAsync(Guid tripId, CancellationToken cancellationToken)
     {
@@ -57,6 +63,10 @@ internal sealed class GetBackOfficeTripHandler
 
         IReadOnlyList<BackOfficeTripDocumentDto> documents = isPlanned ? [] : await DocumentsOfAsync(trip, cancellationToken);
 
+        // The same set TripDocumentsMapping.AttachedDocumentsAsync reads, taken from the documents already loaded to avoid a second query.
+        var attached = documents.Where(d => d.Attachments.Count > 0).Select(d => d.Document).ToHashSet();
+        var missing = TripIssue.IsOpen(trip, attached) ? TripIssue.MissingDocuments(trip, attached) : [];
+
         return new GetBackOfficeTripResponse(
             trip.Id.Value,
             trip.State,
@@ -76,7 +86,23 @@ internal sealed class GetBackOfficeTripHandler
             parts.Trailer,
             trip.MeasureKind,
             documents,
-            pricing is null ? null : ToCalculation(pricing, names));
+            pricing is null ? null : ToCalculation(pricing, names),
+            missing,
+            await AcceptanceOfAsync(trip, cancellationToken));
+    }
+
+    private async Task<BackOfficeIssueAcceptanceDto?> AcceptanceOfAsync(Trip trip, CancellationToken cancellationToken)
+    {
+        if (trip.IssueAcceptedAt is not { } acceptedAt
+            || trip.IssueAcceptedBy is not { } acceptedBy
+            || trip.IssueAcceptanceReason is not { } reason)
+        {
+            return null;
+        }
+
+        var accounts = await _users.GetAccountsAsync([acceptedBy.Value], cancellationToken);
+        return new BackOfficeIssueAcceptanceDto(
+            acceptedAt, accounts.TryGetValue(acceptedBy.Value, out var account) ? account.Username : string.Empty, reason);
     }
 
     private async Task<IReadOnlyList<BackOfficeTripDocumentDto>> DocumentsOfAsync(

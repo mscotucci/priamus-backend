@@ -112,6 +112,8 @@ The JSON converter uses `System.Text.Json` (never Newtonsoft) with custom conver
 
 Never store sealed types in JSON when their fields need to be queried.
 
+A list of primitives that a query filters with `Contains` is mapped with `PrimitiveCollection`, with no value converter (`Trip.RequiredDocuments` in Operations): a value converter hides the column from LINQ translation.
+
 The pricing a trip keeps (`TripPricing`) is not stored this way: its total, its day or night and its rate are summed and filtered by the back-office trip list, so it is a `ComplexProperty` with one column per member (`TripConfiguration`).
 
 ## Querying inside a value object

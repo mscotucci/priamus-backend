@@ -92,7 +92,8 @@ internal sealed class AddAttachmentHandler
         var trip = await _db.Trips.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id, cancellationToken);
         if (trip is null
             || trip.DriverId != driverId
-            || !TripAttachment.WindowAllows(trip, _clock.TodayInItaly()))
+            || !TripAttachment.WindowAllows(
+                trip, _clock.TodayInItaly(), await _db.AttachedDocumentsAsync(id, cancellationToken)))
         {
             return AttachmentErrors.NotFound;
         }

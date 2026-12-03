@@ -26,9 +26,9 @@ public sealed class OperationsEndpointSweepTests : OperationsIntegrationTestBase
     private const string Prefix = "/api/operations/driver/";
     private static readonly string[] HttpMethods = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
-    /// <summary>Words that must not appear in any property of a response (drivers never see pricing).</summary>
+    /// <summary>Words that must not appear in any property of a response (drivers never see pricing or an acceptance).</summary>
     private static readonly string[] ForbiddenWords =
-        ["price", "rate", "amount", "total", "minimum", "fee", "night", "band"];
+        ["price", "rate", "amount", "total", "minimum", "fee", "night", "band", "issue", "accept"];
 
     public OperationsEndpointSweepTests(PostgresFixture fixture) : base(fixture) { }
 

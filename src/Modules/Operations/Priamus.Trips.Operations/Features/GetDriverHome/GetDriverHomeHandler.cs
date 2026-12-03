@@ -38,7 +38,8 @@ internal sealed class GetDriverHomeHandler
     /// trips that have not expired (in the order they were added, with their days to expiry) and, from the
     /// driver's ended trips, one repeatable trip per distinct (customer, pickup, delivery, leading vehicle,
     /// trailer), the one ended last first (the one numbered last when they ended together). It also counts the
-    /// driver's ended trips whose day is today and whose day is today or one of the 6 days before.
+    /// driver's ended trips whose day is today and whose day is today or one of the 6 days before, and the
+    /// driver's ended trips, of any age, that are open issues.
     /// <see cref="TripErrors.DriverNotFound"/> when the Registry has no driver with the session's identifier.
     /// </summary>
     public async Task<Result<GetDriverHomeResponse>> HandleAsync(CancellationToken cancellationToken)
@@ -94,6 +95,7 @@ internal sealed class GetDriverHomeHandler
         var weekStart = Trip.FirstDayOfLastSevenDays(today);
         var endedInLastSevenDays = await own.CountAsync(
             t => t.End != null && t.Day >= weekStart && t.Day <= today, cancellationToken);
+        var tripsMissingDocuments = await own.WhereOpenIssue(_db).CountAsync(cancellationToken);
 
         var shown = new List<Trip>(planned);
         if (inProgress is not null)
@@ -136,6 +138,6 @@ internal sealed class GetDriverHomeHandler
             names.VehicleOf(r.LeadingVehicleId),
             r.TrailerId is { } trailerId ? names.VehicleOf(trailerId) : null)).ToList();
 
-        return new GetDriverHomeResponse(driver.FirstName, driver.LastName, inProgressDto, plannedDtos, trips, endedToday, endedInLastSevenDays);
+        return new GetDriverHomeResponse(driver.FirstName, driver.LastName, inProgressDto, plannedDtos, trips, endedToday, endedInLastSevenDays, tripsMissingDocuments);
     }
 }

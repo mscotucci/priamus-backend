@@ -8,7 +8,7 @@ namespace Priamus.Trips.Operations.Features.ListBackOfficeTrips;
 
 /// <summary>
 /// Query-string parameters for <c>GET /api/operations/backoffice/trips</c>. The period and the mode belong
-/// to the ended view only.
+/// to the ended view only, and not to the issues.
 /// </summary>
 /// <remarks>
 /// Mutable class (not record) required by ASP.NET Core query-string model binding.
@@ -46,6 +46,12 @@ public sealed class ListBackOfficeTripsRequest : PagedRequest, IValidatableObjec
     /// </summary>
     [MaxLength(100, ErrorMessageResourceType = typeof(OperationsMessages), ErrorMessageResourceName = nameof(OperationsMessages.Validation_MaxLength))]
     public string? Search { get; set; }
+
+    /// <summary>
+    /// When <c>true</c>, only the ended trips that are open issues, whatever their day, oldest first; no period, mode or sort
+    /// is accepted with it.
+    /// </summary>
+    public bool? Issues { get; set; }
 
     /// <summary>The view, <c>Ended</c> when none is given.</summary>
     public TripState EffectiveView => View ?? TripState.Ended;
@@ -85,6 +91,34 @@ public sealed class ListBackOfficeTripsRequest : PagedRequest, IValidatableObjec
             if (Mode is not null)
             {
                 yield return new ValidationResult(OperationsMessages.Validation_EndedOnly, [nameof(Mode)]);
+            }
+        }
+
+        if (Issues == true)
+        {
+            if (EffectiveView != TripState.Ended)
+            {
+                yield return new ValidationResult(OperationsMessages.Validation_NotAllowed, [nameof(View)]);
+            }
+
+            if (From is not null)
+            {
+                yield return new ValidationResult(OperationsMessages.Validation_NotAllowed, [nameof(From)]);
+            }
+
+            if (To is not null)
+            {
+                yield return new ValidationResult(OperationsMessages.Validation_NotAllowed, [nameof(To)]);
+            }
+
+            if (Mode is not null)
+            {
+                yield return new ValidationResult(OperationsMessages.Validation_NotAllowed, [nameof(Mode)]);
+            }
+
+            if (SortColumn is not null)
+            {
+                yield return new ValidationResult(OperationsMessages.Validation_NotAllowed, [nameof(SortColumn)]);
             }
         }
     }
