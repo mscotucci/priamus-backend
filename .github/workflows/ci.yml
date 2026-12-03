@@ -9,6 +9,8 @@ on:
 
 jobs:
   test:
+    # Not on a deploy, which checks instead that the push run of its commit passed.
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,15 +26,23 @@ jobs:
 
   deploy:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
-    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
       packages: write
       id-token: write
     env:
       IMAGE: ghcr.io/${{ github.repository }}
     steps:
+      # The checks are not run again: the run started by the push of this commit must have passed.
+      - name: Check that the push run of this commit passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --event push --status success --json databaseId --jq length)
+          test "$passed" -gt 0 || { echo "No successful push run of CI for $GITHUB_SHA: wait for it, or fix it."; exit 1; }
+
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:

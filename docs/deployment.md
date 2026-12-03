@@ -63,4 +63,4 @@ The connection string is typed for that one command and stored nowhere in the re
 ## Each deploy
 
 1. If the commit carries new migrations, apply them as above.
-2. Run the `CI` workflow by hand on `master` (Actions tab, "Run workflow"). After the tests it publishes the image and points the container app at it.
+2. Run the `CI` workflow by hand on `master` (Actions tab, "Run workflow"), once the run started by the push of that commit has passed. The deploy does not run the tests again: it stops if that run is missing, still running or failed. Otherwise it publishes the image and points the container app at it.
