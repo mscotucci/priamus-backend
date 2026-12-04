@@ -23,6 +23,14 @@
     <!-- DI helpers / handler discovery -->
     <PackageVersion Include="Scrutor" Version="7.0.0" />
 
+    <!-- Excel export (MIT) -->
+    <PackageVersion Include="ClosedXML" Version="0.105.1" />
+
+    <!-- PDF statement (MIT): 6.2.4 is the last MIT release, 6.5.0 is AGPL and checks a licence at runtime -->
+    <PackageVersion Include="PDFsharp-MigraDoc" Version="6.2.4" />
+    <!-- Transitive pin: PDFsharp-MigraDoc pulls a System.Security.Cryptography.Pkcs with a known vulnerability -->
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
+
     <!-- Logging -->
     <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
 

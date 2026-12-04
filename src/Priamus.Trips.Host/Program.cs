@@ -61,12 +61,13 @@ builder.Services.AddOperationsModule(builder.Configuration);
 // ── CORS ──────────────────────────────────────────────────────────────────────
 // The frontend is served from another origin once deployed; in development it reaches the backend through
 // its dev-server proxy, so no origin is listed and no CORS header is ever sent. Requests carry the token in
-// the Authorization header, never a cookie, so credentials are not allowed.
+// the Authorization header, never a cookie, so credentials are not allowed. Content-Disposition is exposed so
+// the frontend can read the name of a downloaded file.
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
 if (allowedOrigins.Length > 0)
 {
     builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
-        policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
+        policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod().WithExposedHeaders("Content-Disposition")));
 }
 
 var app = builder.Build();

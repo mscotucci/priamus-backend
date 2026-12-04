@@ -68,6 +68,14 @@ _Avoid_: parameters (in texts for people), quantity (it is one part of it)
 What a past trip of a driver offers to do again: its customer, locations, leading vehicle and trailer, without day or measure. Two trips with the same four are the same repeatable trip. It is read from the trips, never stored.
 _Avoid_: template, favourite (a favourite would be chosen and stored), route
 
+**Statement** (Rendiconto):
+The ended trips of one customer in a period, by trip day, with their amounts and totals: the summary the back office sends to the customer. It is read from the trips, never stored, and is not an invoice: no number, no VAT.
+_Avoid_: invoice, bill, billing (it promises an invoice), report (too generic)
+
+**Night trip amount** (Di cui notte):
+The trips of a set priced at the night price, and the sum of their amounts. It is not the surcharge alone: the uplift over the day price is not kept as an amount.
+_Avoid_: night surcharge (in texts for people), night supplement
+
 ## Relationships
 
 - A trip is planned, then in progress, then ended; which one is read from its start and its end.

@@ -13,6 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="ClosedXML" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
       <PrivateAssets>all</PrivateAssets>
@@ -20,6 +21,7 @@
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="PDFsharp-MigraDoc" />
     <PackageReference Include="Microsoft.Extensions.Validation" />
     <PackageReference Include="Scrutor" />
   </ItemGroup>
@@ -35,6 +37,11 @@
       <StronglyTypedClassName>OperationsMessages</StronglyTypedClassName>
       <PublicClass>true</PublicClass>
     </EmbeddedResource>
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The Manrope faces of the PDF statement, with their licence: the container has no system fonts. -->
+    <EmbeddedResource Include="Resources\Fonts\*.ttf;Resources\Fonts\OFL.txt" LogicalName="Fonts/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

@@ -102,4 +102,7 @@
   <data name="Operations.Issue.NothingMissing" xml:space="preserve">
     <value>Il viaggio non ha più documenti mancanti.</value>
   </data>
+  <data name="Operations.Statement.NotFound" xml:space="preserve">
+    <value>Il cliente non ha viaggi conclusi nel periodo.</value>
+  </data>
 </root>

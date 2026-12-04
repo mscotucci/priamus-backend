@@ -223,7 +223,7 @@ internal sealed class ListBackOfficeTripsHandler
             pricing?.Quantity,
             pricing?.UnitPrice,
             pricing?.Total,
-            pricing is null ? null : pricing.IsNight && pricing.NightSurcharge,
+            pricing is null ? null : pricing.IsNightPriced,
             TripIssue.IsOpen(trip, attachedToTrip) ? TripIssue.MissingDocuments(trip, attachedToTrip) : []);
     }
 }

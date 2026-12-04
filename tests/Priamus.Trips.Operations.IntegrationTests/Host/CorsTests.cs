@@ -92,6 +92,21 @@ public sealed class CorsTests : OperationsIntegrationTestBase
     }
 
     [Fact]
+    public async Task ARequest_FromAListedOrigin_ExposesContentDispositionSoTheFileNameCanBeRead()
+    {
+        // Arrange
+        await using var factory = CreateFactory(Frontend);
+        using var client = factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/identity/me") { Headers = { { "Origin", Frontend } } };
+
+        // Act
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        // Assert
+        response.Headers.GetValues("Access-Control-Expose-Headers").Single().ShouldBe("Content-Disposition");
+    }
+
+    [Fact]
     public async Task WithNoOriginListed_NoPermissionIsEverSent()
     {
         // Arrange

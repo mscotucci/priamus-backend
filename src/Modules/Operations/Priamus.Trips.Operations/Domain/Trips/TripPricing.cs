@@ -48,4 +48,12 @@ public sealed record TripPricing(
     decimal AmountAfterMinimum,
     bool MinimumApplied,
     decimal? AppliedNightCallFee,
-    decimal Total);
+    decimal Total)
+{
+    /// <summary>
+    /// Whether the trip was priced at the night price: it starts inside the night band and the contract has the
+    /// night surcharge. It is the night flag of the trip list and the "Di cui notte" of the statements; the
+    /// statements repeat it in SQL, and a test keeps the two in agreement.
+    /// </summary>
+    public bool IsNightPriced => IsNight && NightSurcharge;
+}
