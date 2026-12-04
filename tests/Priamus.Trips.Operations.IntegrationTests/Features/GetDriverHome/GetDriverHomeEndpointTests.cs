@@ -274,8 +274,8 @@ public sealed class GetDriverHomeEndpointTests : OperationsIntegrationTestBase
         body.EnumerateObject().Select(p => p.Name)
             .ShouldBe(
                 [
-                    "firstName", "lastName", "inProgress", "planned", "repeatableTrips", "endedToday",
-                    "endedInLastSevenDays", "tripsMissingDocuments",
+                    "firstName", "lastName", "inProgress", "planned", "repeatableTrips", "lastEnded",
+                    "tripsMissingDocuments",
                 ],
                 ignoreOrder: true);
     }
@@ -504,47 +504,137 @@ public sealed class GetDriverHomeEndpointTests : OperationsIntegrationTestBase
     }
 
     [Fact]
-    public async Task Get_CountsOwnEndedTripsOfTodayAndOfTheLastSevenDays()
+    public async Task Get_NoEndedTrip_CarriesNoLastEnded()
     {
-        // Arrange: two trips today, one 6 days ago (inside), one 7 days ago (outside), one of another driver,
-        // one in progress and one planned today (not ended, so not counted).
-        var seeder = new TripSeeder(ConnectionString);
-        await seeder.AddAsync(_driverId, _alfa.Id, NowUtc, leadingVehicleId: _tractor.Id);
-        await seeder.AddAsync(_driverId, _alfa.Id, NowUtc.AddHours(-2), leadingVehicleId: _tractor.Id);
-        await seeder.AddAsync(_driverId, _alfa.Id, NowUtc.AddDays(-6), leadingVehicleId: _tractor.Id);
-        await seeder.AddAsync(_driverId, _alfa.Id, NowUtc.AddDays(-7), leadingVehicleId: _tractor.Id);
-        await seeder.AddAsync(Guid.NewGuid(), _alfa.Id, NowUtc, leadingVehicleId: _tractor.Id);
-        await SeedInProgressAsync(_beta, Today, new TimeOnly(9, 0));
-        await SeedPlannedAsync(_beta, NowUtc);
+        // Arrange
+        await SeedPlannedAsync(_alfa, NowUtc);
         await using var factory = CreateFactory();
 
         // Act
         var body = await ReadAsync(await DriverClient(factory).GetAsync(Url, Ct));
 
         // Assert
-        body.GetProperty("endedToday").GetInt32().ShouldBe(2);
-        body.GetProperty("endedInLastSevenDays").GetInt32().ShouldBe(3);
+        body.GetProperty("lastEnded").ValueKind.ShouldBe(JsonValueKind.Null);
     }
 
     [Fact]
-    public async Task Get_At2330UtcWhenItIsAlreadyTomorrowInItaly_CountsByTheItalianDay()
+    public async Task Get_TwoEndedTrips_LastEndedIsTheOneEndedLast()
     {
-        // Arrange: 23:30 UTC on 2026-06-15 is 01:30 of 2026-06-16 in Italy. Two trips are on the Italian today
-        // (01:30 and 01:00); the one done 7 days ago is on the Italian 2026-06-09, outside the window. Counted
-        // by the UTC day, the window would hold the old one and neither of today's.
-        var nowUtc = new DateTime(2026, 6, 15, 23, 30, 0, DateTimeKind.Utc);
-        var seeder = new TripSeeder(ConnectionString);
-        await seeder.AddAsync(_driverId, _alfa.Id, nowUtc, leadingVehicleId: _tractor.Id);
-        await seeder.AddAsync(_driverId, _alfa.Id, nowUtc.AddMinutes(-30), leadingVehicleId: _tractor.Id);
-        await seeder.AddAsync(_driverId, _alfa.Id, nowUtc.AddDays(-7), leadingVehicleId: _tractor.Id);
-        await using var factory = CreateFactory(nowUtc);
+        // Arrange: alfa was added first and ended last, beta the other way round.
+        await AddAsync(_driverId, _alfa, 0, _north, _south, endedAt: FirstAddedAt.AddHours(5));
+        await AddAsync(_driverId, _beta, 60, endedAt: FirstAddedAt.AddHours(2));
+        await using var factory = CreateFactory();
 
         // Act
         var body = await ReadAsync(await DriverClient(factory).GetAsync(Url, Ct));
 
         // Assert
-        body.GetProperty("endedToday").GetInt32().ShouldBe(2);
-        body.GetProperty("endedInLastSevenDays").GetInt32().ShouldBe(2);
+        var trip = body.GetProperty("lastEnded").GetProperty("trip");
+        trip.GetProperty("customer").GetProperty("companyName").GetString().ShouldBe("Alfa SRL");
+        trip.GetProperty("state").GetString().ShouldBe("Ended");
+        NameOf(trip.GetProperty("pickup")).ShouldBe("Deposito Nord");
+        body.GetProperty("lastEnded").GetProperty("missingDocuments").GetArrayLength().ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Get_TwoTripsEndedAtTheSameMoment_LastEndedIsTheOneNumberedLast()
+    {
+        // Arrange: alfa is saved first (lower number), beta second; both ended together.
+        var endedAt = FirstAddedAt.AddHours(3);
+        await AddAsync(_driverId, _alfa, 0, endedAt: endedAt);
+        await AddAsync(_driverId, _beta, 60, endedAt: endedAt);
+        await using var factory = CreateFactory();
+
+        // Act
+        var body = await ReadAsync(await DriverClient(factory).GetAsync(Url, Ct));
+
+        // Assert
+        body.GetProperty("lastEnded").GetProperty("trip").GetProperty("customer").GetProperty("companyName")
+            .GetString().ShouldBe("Beta SPA");
+    }
+
+    [Fact]
+    public async Task Get_TripOfAnotherDriverEndedLater_IsNeverTheLastEnded()
+    {
+        // Arrange
+        await AddAsync(_driverId, _alfa, 0, endedAt: FirstAddedAt.AddHours(2));
+        await AddAsync(Guid.NewGuid(), _beta, 60, endedAt: FirstAddedAt.AddHours(5));
+        await using var factory = CreateFactory();
+
+        // Act
+        var body = await ReadAsync(await DriverClient(factory).GetAsync(Url, Ct));
+
+        // Assert
+        body.GetProperty("lastEnded").GetProperty("trip").GetProperty("customer").GetProperty("companyName")
+            .GetString().ShouldBe("Alfa SRL");
+    }
+
+    [Fact]
+    public async Task Get_LastEnded_ListsTheRequiredDocumentsWithNoFileInTheDocumentsOrder()
+    {
+        // Arrange: three required documents, the delivery note has a file, the waste form had one that was removed.
+        var trip = await SaveEndedAsync(1, ["WasteForm", "DeliverySlip", "DeliveryNote"]);
+        await AttachAsync(trip.Id, TripDocument.DeliveryNote);
+        await AttachAsync(trip.Id, TripDocument.WasteForm, removed: true);
+        await using var factory = CreateFactory();
+
+        // Act
+        var body = await ReadAsync(await DriverClient(factory).GetAsync(Url, Ct));
+
+        // Assert
+        body.GetProperty("lastEnded").GetProperty("missingDocuments").EnumerateArray()
+            .Select(d => d.GetString()).ShouldBe(["DeliverySlip", "WasteForm"]);
+    }
+
+    [Fact]
+    public async Task Get_LastEndedWithItsRequiredDocumentsAttached_MissesNone()
+    {
+        // Arrange
+        var trip = await SaveEndedAsync(1, ["DeliveryNote"]);
+        await AttachAsync(trip.Id, TripDocument.DeliveryNote);
+        await using var factory = CreateFactory();
+
+        // Act
+        var body = await ReadAsync(await DriverClient(factory).GetAsync(Url, Ct));
+
+        // Assert
+        body.GetProperty("lastEnded").GetProperty("missingDocuments").GetArrayLength().ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Get_TripInProgress_LastEndedIsStillReturned()
+    {
+        // Arrange
+        await AddAsync(_driverId, _alfa, 0, endedAt: FirstAddedAt.AddHours(2));
+        await SeedInProgressAsync(_beta, Today, new TimeOnly(9, 0));
+        await using var factory = CreateFactory();
+
+        // Act
+        var body = await ReadAsync(await DriverClient(factory).GetAsync(Url, Ct));
+
+        // Assert
+        body.GetProperty("inProgress").GetProperty("trip").GetProperty("customer").GetProperty("companyName")
+            .GetString().ShouldBe("Beta SPA");
+        body.GetProperty("lastEnded").GetProperty("trip").GetProperty("customer").GetProperty("companyName")
+            .GetString().ShouldBe("Alfa SRL");
+    }
+
+    [Fact]
+    public async Task Get_LastEnded_CarriesNoPrice()
+    {
+        // Arrange
+        await AddAsync(_driverId, _alfa, 0, _north, _south, _tractor, _trailer);
+        await using var factory = CreateFactory();
+
+        // Act
+        var body = await ReadAsync(await DriverClient(factory).GetAsync(Url, Ct));
+
+        // Assert
+        var lastEnded = body.GetProperty("lastEnded");
+        lastEnded.EnumerateObject().Select(p => p.Name).ShouldBe(["trip", "missingDocuments"], ignoreOrder: true);
+        lastEnded.GetRawText().ToLowerInvariant().ShouldNotContain("price");
+        lastEnded.GetRawText().ToLowerInvariant().ShouldNotContain("total");
+        lastEnded.GetRawText().ToLowerInvariant().ShouldNotContain("amount");
     }
 
     [Fact]

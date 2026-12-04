@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Priamus.Trips.Operations.Application.Services;
 using Priamus.Trips.Operations.Domain.Attachments;
+using Priamus.Trips.Operations.Domain.Issues;
 using Priamus.Trips.Operations.Domain.Trips;
 using Priamus.Trips.Operations.Persistence;
 using Priamus.Trips.Registry.Contracts;
@@ -12,7 +13,7 @@ namespace Priamus.Trips.Operations.Features.GetDriverHome;
 
 /// <summary>
 /// Handles <c>GET /api/operations/driver/home</c>: the driver's name, the trip in progress, the planned
-/// trips, the trips to repeat and the counts of trips ended today and in the last seven days.
+/// trips, the trips to repeat and the last ended trip.
 /// </summary>
 internal sealed class GetDriverHomeHandler
 {
@@ -37,9 +38,9 @@ internal sealed class GetDriverHomeHandler
     /// Reads the driver's name from the Registry, the trip in progress with what its end asks, the planned
     /// trips that have not expired (in the order they were added, with their days to expiry) and, from the
     /// driver's ended trips, one repeatable trip per distinct (customer, pickup, delivery, leading vehicle,
-    /// trailer), the one ended last first (the one numbered last when they ended together). It also counts the
-    /// driver's ended trips whose day is today and whose day is today or one of the 6 days before, and the
-    /// driver's ended trips, of any age, that are open issues.
+    /// trailer), the one ended last first (the one numbered last when they ended together). It also reads the
+    /// driver's last ended trip, the one ended last (the one numbered last when they ended together), with the
+    /// required documents it misses, and counts the driver's ended trips, of any age, that are open issues.
     /// <see cref="TripErrors.DriverNotFound"/> when the Registry has no driver with the session's identifier.
     /// </summary>
     public async Task<Result<GetDriverHomeResponse>> HandleAsync(CancellationToken cancellationToken)
@@ -91,13 +92,19 @@ internal sealed class GetDriverHomeHandler
             .ThenByDescending(g => g.LatestNumber)
             .ToListAsync(cancellationToken);
 
-        var endedToday = await own.CountAsync(t => t.End != null && t.Day == today, cancellationToken);
-        var weekStart = Trip.FirstDayOfLastSevenDays(today);
-        var endedInLastSevenDays = await own.CountAsync(
-            t => t.End != null && t.Day >= weekStart && t.Day <= today, cancellationToken);
+        var lastEnded = await own
+            .Where(t => t.End != null)
+            .OrderByDescending(t => t.EndedAt)
+            .ThenByDescending(t => t.Number)
+            .FirstOrDefaultAsync(cancellationToken);
         var tripsMissingDocuments = await own.WhereOpenIssue(_db).CountAsync(cancellationToken);
 
         var shown = new List<Trip>(planned);
+        if (lastEnded is not null)
+        {
+            shown.Add(lastEnded);
+        }
+
         if (inProgress is not null)
         {
             shown.Add(inProgress);
@@ -129,6 +136,13 @@ internal sealed class GetDriverHomeHandler
                     d.Document, d.Required, attached.GetValueOrDefault(d.Document)))]);
         }
 
+        LastEndedTripDto? lastEndedDto = null;
+        if (lastEnded is not null)
+        {
+            var lastAttached = await _db.AttachedDocumentsAsync(lastEnded.Id, cancellationToken);
+            lastEndedDto = new LastEndedTripDto(lastEnded.ToDto(names), TripIssue.MissingDocuments(lastEnded, lastAttached));
+        }
+
         var plannedDtos = planned.Select(t => new PlannedTripDto(t.ToDto(names), t.DaysToExpiry(today))).ToList();
 
         var trips = repeatable.Select(r => new RepeatableTripDto(
@@ -138,6 +152,6 @@ internal sealed class GetDriverHomeHandler
             names.VehicleOf(r.LeadingVehicleId),
             r.TrailerId is { } trailerId ? names.VehicleOf(trailerId) : null)).ToList();
 
-        return new GetDriverHomeResponse(driver.FirstName, driver.LastName, inProgressDto, plannedDtos, trips, endedToday, endedInLastSevenDays, tripsMissingDocuments);
+        return new GetDriverHomeResponse(driver.FirstName, driver.LastName, inProgressDto, plannedDtos, trips, lastEndedDto, tripsMissingDocuments);
     }
 }

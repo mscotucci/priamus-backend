@@ -7,8 +7,7 @@ namespace Priamus.Trips.Operations.Features.GetDriverHome;
 
 /// <summary>
 /// What the driver home shows: the driver's name, the trip in progress, the planned trips, the trips the
-/// driver can repeat, how many trips the driver ended today and in the last seven days and how many still
-/// miss a required document.
+/// driver can repeat, the driver's last ended trip and how many ended trips still miss a required document.
 /// </summary>
 /// <param name="FirstName">The driver's first name.</param>
 /// <param name="LastName">The driver's last name.</param>
@@ -16,9 +15,8 @@ namespace Priamus.Trips.Operations.Features.GetDriverHome;
 /// <param name="Planned">The planned trips that have not expired, in the order they were added.</param>
 /// <param name="RepeatableTrips">Every repeatable trip of the driver, built from ended trips, the one ended
 /// last first; the page shows the first four and offers the rest.</param>
-/// <param name="EndedToday">How many of the driver's ended trips have today as their day.</param>
-/// <param name="EndedInLastSevenDays">How many of the driver's ended trips have a day of today or one of the 6
-/// days before.</param>
+/// <param name="LastEnded">The driver's last ended trip, whether or not a trip is in progress; <c>null</c> when
+/// the driver has ended none.</param>
 /// <param name="TripsMissingDocuments">How many of the driver's ended trips, of any age, still miss a required
 /// document the back office has not accepted.</param>
 public sealed record GetDriverHomeResponse(
@@ -27,9 +25,14 @@ public sealed record GetDriverHomeResponse(
     InProgressTripDto? InProgress,
     IReadOnlyList<PlannedTripDto> Planned,
     IReadOnlyList<RepeatableTripDto> RepeatableTrips,
-    int EndedToday,
-    int EndedInLastSevenDays,
+    LastEndedTripDto? LastEnded,
     int TripsMissingDocuments);
+
+/// <summary>The driver's last ended trip and the required documents it still misses.</summary>
+/// <param name="Trip">The trip.</param>
+/// <param name="MissingDocuments">The documents the trip requires that have no file, in the contract's order;
+/// empty when none is missing.</param>
+public sealed record LastEndedTripDto(TripDto Trip, IReadOnlyList<TripDocument> MissingDocuments);
 
 /// <summary>A trip in progress and what its end asks.</summary>
 /// <param name="Trip">The trip.</param>
